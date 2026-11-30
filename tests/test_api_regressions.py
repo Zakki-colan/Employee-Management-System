@@ -137,10 +137,13 @@ def test_checkout_in_same_second(client, employee_profile, monkeypatch):
     assert summary.json()["data"]["ongoing_sessions"] == 0
 
 
+@pytest.mark.parametrize(
+    "role", ["ADMIN", "SUPER_ADMIN", "MANAGER", "HR", "PROJECT_COORDINATOR"]
+)
 def test_leave_application_notifies_only_assigned_approver(
-    client, db_session, employee_profile
+    client, db_session, employee_profile, role
 ):
-    approver = create_user(db_session, "AssignedApprover", role="ADMIN")
+    approver = create_user(db_session, "AssignedApprover", role=role)
     other_admin = create_user(db_session, "OtherAdmin", role="ADMIN")
     db_session.commit()
 
