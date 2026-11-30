@@ -1,8 +1,10 @@
 from datetime import date
+
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
+
 from app.databased import Base, get_db
 from app.dependencies.auth import get_current_user
 from app.main import app
@@ -217,7 +219,10 @@ def test_admin_can_list_employees_with_existing_custom_positions():
             assert result["page_size"] == 10
             assert result["total"] == 2
             assert result["total_pages"] == 1
-            assert [item["position"] for item in result["items"]] == ["Team Leader", "Senior"]
+            assert [item["position"] for item in result["items"]] == [
+                "Team Leader",
+                "Senior",
+            ]
 
             first_page = client.get("/employees/", params={"page": 1, "page_size": 1})
             assert first_page.status_code == 200
@@ -228,7 +233,8 @@ def test_admin_can_list_employees_with_existing_custom_positions():
             assert [item["id"] for item in first["items"]] == [employee.id]
 
             second_page = client.get(
-                "/employees/", params={"page": first["next_page"], "page_size": first["page_size"]}
+                "/employees/",
+                params={"page": first["next_page"], "page_size": first["page_size"]},
             )
             assert second_page.status_code == 200
             second = second_page.json()["data"]
@@ -241,7 +247,9 @@ def test_admin_can_list_employees_with_existing_custom_positions():
             assert past_end.status_code == 200
             assert past_end.json()["data"]["items"] == []
             assert client.get("/employees/", params={"page": 0}).status_code == 400
-            assert client.get("/employees/", params={"page_size": 101}).status_code == 400
+            assert (
+                client.get("/employees/", params={"page_size": 101}).status_code == 400
+            )
     finally:
         app.dependency_overrides.clear()
         db.close()

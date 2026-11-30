@@ -13,7 +13,9 @@ depends_on = None
 def upgrade():
     with op.batch_alter_table("leaves") as batch:
         batch.alter_column(
-            "leave_days", existing_type=sa.Integer(), type_=sa.Numeric(11, 1),
+            "leave_days",
+            existing_type=sa.Integer(),
+            type_=sa.Numeric(11, 1),
             existing_nullable=False,
         )
         batch.add_column(sa.Column("half_day_session", sa.Integer(), nullable=True))
@@ -25,7 +27,9 @@ def upgrade():
 
     with op.batch_alter_table("leave_balances") as batch:
         batch.alter_column(
-            "used_days", existing_type=sa.Integer(), type_=sa.Numeric(11, 1),
+            "used_days",
+            existing_type=sa.Integer(),
+            type_=sa.Numeric(11, 1),
             existing_nullable=False,
         )
 
@@ -48,12 +52,16 @@ def downgrade():
         batch.drop_constraint("ck_leaves_half_day_session", type_="check")
         batch.drop_column("half_day_session")
         batch.alter_column(
-            "leave_days", existing_type=sa.Numeric(11, 1), type_=sa.Integer(),
+            "leave_days",
+            existing_type=sa.Numeric(11, 1),
+            type_=sa.Integer(),
             existing_nullable=False,
         )
     with op.batch_alter_table("leave_balances") as batch:
         batch.drop_constraint("ck_leave_balances_can_drop_half_day", type_="check")
         batch.alter_column(
-            "used_days", existing_type=sa.Numeric(11, 1), type_=sa.Integer(),
+            "used_days",
+            existing_type=sa.Numeric(11, 1),
+            type_=sa.Integer(),
             existing_nullable=False,
         )

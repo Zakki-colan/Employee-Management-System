@@ -21,15 +21,26 @@ def upgrade() -> None:
         sa.Column("previous_salary", sa.Numeric(10, 2), nullable=False),
         sa.Column("new_salary", sa.Numeric(10, 2), nullable=False),
         sa.Column("reason", sa.String(500), nullable=False),
-        sa.Column("promoted_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+        sa.Column(
+            "promoted_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.func.now(),
+            nullable=False,
+        ),
         sa.ForeignKeyConstraint(["employee_id"], ["employees.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["promoted_by_user_id"], ["users.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(
+            ["promoted_by_user_id"], ["users.id"], ondelete="SET NULL"
+        ),
     )
     op.create_index(
-        "ix_employee_promotions_employee_history", "employee_promotions", ["employee_id", "id"]
+        "ix_employee_promotions_employee_history",
+        "employee_promotions",
+        ["employee_id", "id"],
     )
 
 
 def downgrade() -> None:
-    op.drop_index("ix_employee_promotions_employee_history", table_name="employee_promotions")
+    op.drop_index(
+        "ix_employee_promotions_employee_history", table_name="employee_promotions"
+    )
     op.drop_table("employee_promotions")

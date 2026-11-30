@@ -3,6 +3,7 @@ def test_get_departments(client):
 
     assert response.status_code == 200
 
+
 def test_get_department_not_found(client):
     response = client.get("/departments/999")
 

@@ -91,6 +91,7 @@ def test_format_duration_uses_exact_seconds():
 
 def test_session_seconds_are_added_as_integer_seconds():
     from datetime import datetime, timezone
+
     from app.models.attendance import Attendance
     from app.services.attendance_service import session_seconds
 

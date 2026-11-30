@@ -9,3 +9,4 @@ from app.models.holiday import Holiday
 from app.models.employee_document import EmployeeDocument
 from app.models.leave_type import LeaveType
 from app.models.employee_promotion import EmployeePromotion
+from app.models.notification import Notification

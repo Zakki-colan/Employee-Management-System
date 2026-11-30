@@ -2,11 +2,7 @@ import re
 from datetime import date
 from decimal import Decimal
 
-ALLOWED_ROLES = {
-    "SUPER_ADMIN",
-    "ADMIN",
-    "EMPLOYEE"
-}
+ALLOWED_ROLES = {"SUPER_ADMIN", "ADMIN", "EMPLOYEE"}
 
 
 def validate_phone(phone: str) -> bool:

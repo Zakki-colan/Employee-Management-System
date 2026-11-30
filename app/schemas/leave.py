@@ -3,7 +3,6 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-
 LeaveStatus = Literal["PENDING", "ACCEPTED", "REJECTED", "WITHDRAWN"]
 LeaveHistoryStatus = Literal["ALL", LeaveStatus]
 HalfDaySession = Literal[1, 2]

@@ -19,9 +19,9 @@ def get_department_by_id(department_id: int, db: Session):
 
 def create_department(data: DepartmentCreate, db: Session):
     department_data = data.model_dump()
-    existing = db.query(Department).filter(
-        Department.name == department_data["name"]
-    ).first()
+    existing = (
+        db.query(Department).filter(Department.name == department_data["name"]).first()
+    )
 
     if existing:
         raise HTTPException(status_code=400, detail="Department Already exists")
@@ -45,12 +45,18 @@ def update_department(
     update_data = data.model_dump(exclude_unset=isinstance(data, DepartmentPatch))
 
     if "name" in update_data:
-        existing = db.query(Department).filter(
-            Department.name == update_data["name"],
-            Department.id != department_id,
-        ).first()
+        existing = (
+            db.query(Department)
+            .filter(
+                Department.name == update_data["name"],
+                Department.id != department_id,
+            )
+            .first()
+        )
         if existing:
-            raise HTTPException(status_code=400, detail="Department name already exists")
+            raise HTTPException(
+                status_code=400, detail="Department name already exists"
+            )
 
     for field, value in update_data.items():
         setattr(department, field, value)

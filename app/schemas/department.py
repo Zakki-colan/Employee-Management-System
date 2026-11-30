@@ -2,9 +2,11 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
-
 DepartmentName = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=2, max_length=100, pattern=r"^[A-Za-z]")
+    str,
+    StringConstraints(
+        strip_whitespace=True, min_length=2, max_length=100, pattern=r"^[A-Za-z]"
+    ),
 ]
 DepartmentDescription = Annotated[str, Field(max_length=255)]
 

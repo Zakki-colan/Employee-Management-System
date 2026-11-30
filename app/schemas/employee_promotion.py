@@ -1,7 +1,9 @@
 from datetime import datetime
 from decimal import Decimal
 from typing import Annotated
+
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
 from app.schemas.employee import EmployeePosition
 
 
@@ -16,7 +18,9 @@ class PromotionCreate(BaseModel):
         decimal_places=2,
         description="Omit to keep the employee's current salary.",
     )
-    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+    reason: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
+    ]
 
 
 class PromotionResponse(BaseModel):

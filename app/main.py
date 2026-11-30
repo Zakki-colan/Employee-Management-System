@@ -1,27 +1,30 @@
-
 import logging
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.openapi.docs import get_swagger_ui_html, get_swagger_ui_oauth2_redirect_html
+from fastapi.openapi.docs import (
+    get_swagger_ui_html,
+    get_swagger_ui_oauth2_redirect_html,
+)
 from fastapi.responses import HTMLResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app import models
+# Import all models so SQLAlchemy can resolve relationships when the app starts.
+from app import models  # noqa: F401
 from app.routers import (
-    auth,
-    employees,
-    departments,
     attendance,
+    auth,
     dashboard,
-    leaves,
+    departments,
     employee_document,
     employee_promotion,
-    holidays
+    employees,
+    holidays,
+    leaves,
+    notifications,
 )
 from app.utils.response import error_response
-
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +72,9 @@ async def swagger_docs(request: Request):
       }
     </style>
     """
-    return HTMLResponse(bytes(docs.body).decode().replace("</head>", f"{styles}</head>", 1))
+    return HTMLResponse(
+        bytes(docs.body).decode().replace("</head>", f"{styles}</head>", 1)
+    )
 
 
 @app.get("/docs/oauth2-redirect", include_in_schema=False)
@@ -131,11 +136,25 @@ async def general_exception_handler(
 
 
 app.include_router(auth.router, prefix="/auth", tags=["Authentication"])
+
 app.include_router(employees.router, prefix="/employees", tags=["Employees"])
+
 app.include_router(departments.router, prefix="/departments", tags=["Department"])
+
 app.include_router(attendance.router, prefix="/attendance", tags=["Attendance"])
-app.include_router( employee_promotion.router, prefix="/employees", tags=["Employee Promotions"],)
+
+app.include_router(
+    employee_promotion.router,
+    prefix="/employees",
+    tags=["Promotions"],
+)
+
 app.include_router(leaves.router, prefix="/leaves", tags=["Leaves"])
-app.include_router( employee_document.router, prefix="/document", tags=["Employee Documents"])
-app.include_router(holidays.router, prefix="/holidays", tags=["Holiday Management"])
+
+app.include_router(employee_document.router, prefix="/document", tags=["Documents"])
+
+app.include_router(notifications.router, prefix="/notifications", tags=["Notification"])
+
+app.include_router(holidays.router, prefix="/holidays", tags=["Holiday"])
+
 app.include_router(dashboard.router, prefix="/dashboard", tags=["Dashboard"])

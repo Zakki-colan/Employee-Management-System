@@ -1,15 +1,26 @@
-from fastapi import ( APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status,)
-from fastapi.responses import FileResponse
-from sqlalchemy.orm import Session
 import os
 from typing import Annotated
+
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Request,
+    UploadFile,
+    status,
+)
+from fastapi.responses import FileResponse
+from sqlalchemy.orm import Session
+
 from app.databased import get_db
+from app.dependencies.auth import get_current_user
+from app.dependencies.permissions import get_current_admin
 from app.models.employee_document import EmployeeDocument
 from app.models.user import User
 from app.schemas.employee_document import EmployeeDocumentResponse
 from app.services import employee_document_service
-from app.dependencies.auth import get_current_user
-from app.dependencies.permissions import get_current_admin
 from app.utils.response import success_response
 
 router = APIRouter()
@@ -42,7 +53,9 @@ def check_document_access(employee_id: int, current_user: User):
     )
 
 
-def serialize_document(document: EmployeeDocument, request: Request) -> EmployeeDocumentResponse:
+def serialize_document(
+    document: EmployeeDocument, request: Request
+) -> EmployeeDocumentResponse:
     return EmployeeDocumentResponse(
         id=document.id,
         employee_id=document.employee_id,

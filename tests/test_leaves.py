@@ -48,7 +48,9 @@ def test_apply_leave(client, db_session):
         response = client.post(
             "/leaves/",
             json={
-                "leave_type_id": db_session.query(LeaveType.id).filter_by(name="Casual Leave").scalar(),
+                "leave_type_id": db_session.query(LeaveType.id)
+                .filter_by(name="Casual Leave")
+                .scalar(),
                 "start_date": leave_date.isoformat(),
                 "end_date": leave_date.isoformat(),
                 "reason": "Personal work",
@@ -62,9 +64,9 @@ def test_apply_leave(client, db_session):
         assert response.json()["data"]["status"] == "PENDING"
     finally:
         db_session.rollback()
-        db_session.query(Leave).filter(
-            Leave.employee_id == employee.id
-        ).delete(synchronize_session=False)
+        db_session.query(Leave).filter(Leave.employee_id == employee.id).delete(
+            synchronize_session=False
+        )
         db_session.delete(employee)
         db_session.delete(user)
         db_session.delete(approver)

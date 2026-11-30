@@ -3,6 +3,7 @@ def test_get_employees(client):
 
     assert response.status_code == 401
 
+
 def test_get_employee_requires_authentication(client):
     response = client.get("/employees/999")
 

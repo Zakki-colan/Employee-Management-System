@@ -1,27 +1,20 @@
-
-from locust import HttpUser, task, between
+from locust import HttpUser, between, task
 
 
 class EMSUser(HttpUser):
-
     wait_time = between(1, 3)
 
     def on_start(self):
 
         response = self.client.post(
             "/auth/login",
-            json={
-                "email": "admin@example.com",
-                "password": "your_password"
-            }
+            json={"email": "admin@example.com", "password": "your_password"},
         )
 
         if response.status_code == 200:
             token = response.json()["access_token"]
 
-            self.client.headers.update({
-                "Authorization": f"Bearer {token}"
-            })
+            self.client.headers.update({"Authorization": f"Bearer {token}"})
 
     @task(3)
     def get_employees(self):

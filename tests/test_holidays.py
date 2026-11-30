@@ -4,8 +4,15 @@ import pytest
 from fastapi import HTTPException
 
 from app.models.holiday import Holiday
+from app.models.notification import Notification
+from app.models.user import User
 from app.schemas.holiday import HolidayCreate, HolidayResponse, HolidayUpdate
-from app.services.holiday_service import create_holiday, get_all_holidays, get_holiday_by_id, update_holiday
+from app.services.holiday_service import (
+    create_holiday,
+    get_all_holidays,
+    get_holiday_by_id,
+    update_holiday,
+)
 
 
 def test_create_holiday_succeeds_for_new_date(db_session):
@@ -17,6 +24,49 @@ def test_create_holiday_succeeds_for_new_date(db_session):
 
     assert response.holiday_name == "Independence Day"
     assert response.holiday_date == holiday_date
+
+
+def test_create_holiday_notifies_active_employees_only(db_session):
+    employees = [
+        User(
+            username=f"employee-{index}",
+            email=f"employee-{index}@example.com",
+            hashed_password="test-hash",
+            role="EMPLOYEE",
+        )
+        for index in range(2)
+    ]
+    inactive_employee = User(
+        username="inactive-employee",
+        email="inactive-employee@example.com",
+        hashed_password="test-hash",
+        role="EMPLOYEE",
+        is_active=False,
+    )
+    admin = User(
+        username="holiday-admin",
+        email="holiday-admin@example.com",
+        hashed_password="test-hash",
+        role="ADMIN",
+    )
+    db_session.add_all([*employees, inactive_employee, admin])
+    db_session.commit()
+
+    create_holiday(
+        HolidayCreate(
+            holiday_name="Founders Day",
+            holiday_date=date(2027, 8, 15),
+        ),
+        db_session,
+    )
+
+    notifications = db_session.query(Notification).all()
+    assert {notification.user_id for notification in notifications} == {
+        employee.id for employee in employees
+    }
+    assert all(
+        notification.notification_type == "HOLIDAY" for notification in notifications
+    )
 
 
 def test_holiday_name_rejects_numbers():
@@ -43,11 +93,13 @@ def test_create_holiday_rejects_existing_date(db_session):
 
 
 def test_get_all_holidays_filters_by_year(db_session):
-    db_session.add_all([
-        Holiday(holiday_name="Before Holiday", holiday_date=date(2026, 12, 31)),
-        Holiday(holiday_name="Current Holiday", holiday_date=date(2027, 1, 1)),
-        Holiday(holiday_name="After Holiday", holiday_date=date(2028, 1, 1)),
-    ])
+    db_session.add_all(
+        [
+            Holiday(holiday_name="Before Holiday", holiday_date=date(2026, 12, 31)),
+            Holiday(holiday_name="Current Holiday", holiday_date=date(2027, 1, 1)),
+            Holiday(holiday_name="After Holiday", holiday_date=date(2028, 1, 1)),
+        ]
+    )
     db_session.commit()
 
     holidays = get_all_holidays(db_session, year=2027)

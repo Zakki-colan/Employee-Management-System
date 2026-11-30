@@ -1,13 +1,21 @@
+from datetime import datetime, timezone
+
+from fastapi import HTTPException, status
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
-from fastapi import HTTPException, status
+
 from app.models.leave import Leave
-from app.models.user import User
-from app.schemas.auth import UserAccountUpdate, UserRegister, UserLogin
-from app.utils.security import (hash_password, verify_password, create_access_token)
-from datetime import datetime, timezone
 from app.models.refresh_token import RefreshToken
-from app.utils.security import ( hash_password, verify_password, create_access_token, create_refresh_token, hash_refresh_token, get_refresh_token_expiry)
+from app.models.user import User
+from app.schemas.auth import UserAccountUpdate, UserLogin, UserRegister
+from app.utils.security import (
+    create_access_token,
+    create_refresh_token,
+    get_refresh_token_expiry,
+    hash_password,
+    hash_refresh_token,
+    verify_password,
+)
 
 
 def register_user(data: UserRegister, db: Session, actor: User):
@@ -17,48 +25,48 @@ def register_user(data: UserRegister, db: Session, actor: User):
             detail="Only a Super Admin can register a user with this role",
         )
 
-    existing_user = db.query(User).filter(
-        (User.email == data.email) | (User.username == data.username)
-    ).first()
-    if existing_user:
-        raise HTTPException(status_code=400, detail="The Username or email already exists")
-
-    user = User(
-        username=data.username,
-        email=data.email,
-        hashed_password=hash_password(data.password),
-        role=data.role,
-    )
-    db.add(user)
-    db.commit()
-    db.refresh(user)
-
-    return user
+    return _create_user(data, data.role, db)
 
 
 def create_admin_account(data: UserRegister, db: Session):
-    existing_user = db.query(User).filter(
-        (User.email == data.email) | (User.username == data.username)
-    ).first()
+    return _create_user(data, "ADMIN", db)
+
+
+def _create_user(data: UserRegister, role: str, db: Session) -> User:
+    existing_user = (
+        db.query(User)
+        .filter((User.email == data.email) | (User.username == data.username))
+        .first()
+    )
     if existing_user:
-        raise HTTPException(status_code=400, detail="The Username or email already exists")
+        raise HTTPException(
+            status_code=400, detail="The Username or email already exists"
+        )
 
     user = User(
         username=data.username,
         email=data.email,
         hashed_password=hash_password(data.password),
-        role="ADMIN",
+        role=role,
     )
     db.add(user)
     db.commit()
     db.refresh(user)
+
     return user
 
 
-def update_user_account( user_id: int, data: UserAccountUpdate, db: Session, actor: User,):
+def update_user_account(
+    user_id: int,
+    data: UserAccountUpdate,
+    db: Session,
+    actor: User,
+):
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
+        )
 
     if user.role.upper() == "SUPER_ADMIN" and actor.id != user.id:
         raise HTTPException(
@@ -74,20 +82,33 @@ def update_user_account( user_id: int, data: UserAccountUpdate, db: Session, act
         )
 
     if "username" in update_data:
-        existing_user = db.query(User).filter(
-            User.username == update_data["username"],
-            User.id != user_id,
-        ).first()
+        existing_user = (
+            db.query(User)
+            .filter(
+                User.username == update_data["username"],
+                User.id != user_id,
+            )
+            .first()
+        )
         if existing_user:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Username already exists")
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Username already exists",
+            )
 
     if "email" in update_data:
-        existing_user = db.query(User).filter(
-            User.email == update_data["email"],
-            User.id != user_id,
-        ).first()
+        existing_user = (
+            db.query(User)
+            .filter(
+                User.email == update_data["email"],
+                User.id != user_id,
+            )
+            .first()
+        )
         if existing_user:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Email already exists")
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail="Email already exists"
+            )
 
     password = update_data.pop("password", None)
     if password is not None:
@@ -104,7 +125,9 @@ def update_user_account( user_id: int, data: UserAccountUpdate, db: Session, act
 def delete_user_account(user_id: int, db: Session, actor: User):
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
+        )
 
     if actor.id == user.id:
         raise HTTPException(
@@ -124,9 +147,9 @@ def delete_user_account(user_id: int, db: Session, actor: User):
             detail="Delete the linked employee profile before deleting this user",
         )
 
-    has_approved_leaves = db.query(Leave.id).filter(
-        Leave.approved_by == user_id
-    ).first()
+    has_approved_leaves = (
+        db.query(Leave.id).filter(Leave.approved_by == user_id).first()
+    )
     if has_approved_leaves:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -140,22 +163,42 @@ def delete_user_account(user_id: int, db: Session, actor: User):
 
 def update_user_role(user_id: int, new_role: str, db: Session, actor: User):
     if actor.role.upper() != "SUPER_ADMIN":
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only Super Admin can manage user roles")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only Super Admin can manage user roles",
+        )
 
-    valid_roles = { "EMPLOYEE", "ADMIN", "SUPER_ADMIN", "MANAGER", "HR", "PROJECT_COORDINATOR",}
+    valid_roles = {
+        "EMPLOYEE",
+        "ADMIN",
+        "SUPER_ADMIN",
+        "MANAGER",
+        "HR",
+        "PROJECT_COORDINATOR",
+    }
     normalized_role = new_role.strip().upper()
     if normalized_role not in valid_roles:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid user role")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid user role"
+        )
 
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
+        )
 
     if normalized_role == "SUPER_ADMIN" and actor.id != user.id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the Super Admin can hold the SUPER_ADMIN role")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the Super Admin can hold the SUPER_ADMIN role",
+        )
 
     if user.role.upper() == "SUPER_ADMIN" and actor.id != user.id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Another Super Admin cannot be modified by this account")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Another Super Admin cannot be modified by this account",
+        )
     if user.id == actor.id and normalized_role != "SUPER_ADMIN":
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -169,21 +212,24 @@ def update_user_role(user_id: int, new_role: str, db: Session, actor: User):
 
 
 def login_user(data: UserLogin, db: Session):
-    
-    identifier = data.email.casefold()
-    user = db.query(User).filter(
-        or_(
-            func.lower(User.email) == identifier,
-            func.lower(User.username) == identifier
-        ) ).first()
 
-    if not user or not verify_password(
-        data.password,
-        user.hashed_password ):
-        raise HTTPException( status_code=401, detail="Invalid email or password" )
+    identifier = data.email.casefold()
+    user = (
+        db.query(User)
+        .filter(
+            or_(
+                func.lower(User.email) == identifier,
+                func.lower(User.username) == identifier,
+            )
+        )
+        .first()
+    )
+
+    if not user or not verify_password(data.password, user.hashed_password):
+        raise HTTPException(status_code=401, detail="Invalid email or password")
 
     if not user.is_active:
-        raise HTTPException( status_code=403, detail="Your Account is InActive" )
+        raise HTTPException(status_code=403, detail="Your Account is InActive")
 
     try:
         tokens = generate_token_pair(user, db)
@@ -191,34 +237,45 @@ def login_user(data: UserLogin, db: Session):
         db.commit()
 
         return {
-            "user": { "id": user.id, "username": user.username, "email": user.email, "role": user.role }, **tokens }
+            "user": {
+                "id": user.id,
+                "username": user.username,
+                "email": user.email,
+                "role": user.role,
+            },
+            **tokens,
+        }
 
     except Exception:
         db.rollback()
         raise
-    
+
+
 def save_refresh_token(user_id: int, token: str, db: Session):
     refresh_token = RefreshToken(
         user_id=user_id,
         token_hash=hash_refresh_token(token),
-        expires_at=get_refresh_token_expiry() )
+        expires_at=get_refresh_token_expiry(),
+    )
 
     db.add(refresh_token)
     db.flush()
 
     return refresh_token
 
+
 def generate_token_pair(user: User, db: Session):
 
-    access_token = create_access_token( data={"sub": str(user.id)} )
+    access_token = create_access_token(data={"sub": str(user.id)})
     refresh_token = create_refresh_token()
-    save_refresh_token( user_id=user.id, token=refresh_token, db=db )
+    save_refresh_token(user_id=user.id, token=refresh_token, db=db)
 
     return {
         "access_token": access_token,
         "refresh_token": refresh_token,
-        "token_type": "bearer"
- }
+        "token_type": "bearer",
+    }
+
 
 def refresh_access_token(token: str, db: Session):
 
@@ -227,24 +284,25 @@ def refresh_access_token(token: str, db: Session):
         db.query(RefreshToken)
         .filter(RefreshToken.token_hash == token_hash)
         .with_for_update()
-        .first() )
+        .first()
+    )
 
     if not stored_token:
-        raise HTTPException( status_code=401, detail="Invalid refresh token" )
+        raise HTTPException(status_code=401, detail="Invalid refresh token")
     now = datetime.now(timezone.utc)
 
     if stored_token.revoked_at is not None:
-        raise HTTPException( status_code=401, detail="Refresh token has been revoked" )
+        raise HTTPException(status_code=401, detail="Refresh token has been revoked")
     expires_at = stored_token.expires_at
     if expires_at.tzinfo is None:
         # SQLite drops the timezone from stored UTC timestamps.
         expires_at = expires_at.replace(tzinfo=timezone.utc)
     if expires_at <= now:
-        raise HTTPException( status_code=401, detail="Refresh token has expired" )
-    user = db.query(User).filter( User.id == stored_token.user_id ).first()
+        raise HTTPException(status_code=401, detail="Refresh token has expired")
+    user = db.query(User).filter(User.id == stored_token.user_id).first()
 
     if not user or not user.is_active:
-        raise HTTPException( status_code=401, detail="User account is unavailable" )
+        raise HTTPException(status_code=401, detail="User account is unavailable")
 
     stored_token.revoked_at = now
 
@@ -261,15 +319,16 @@ def logout_user(token: str, db: Session):
         db.query(RefreshToken)
         .filter(RefreshToken.token_hash == token_hash)
         .with_for_update()
-        .first() )
+        .first()
+    )
 
     if not stored_token:
-        raise HTTPException( status_code=401, detail="Invalid refresh token" )
+        raise HTTPException(status_code=401, detail="Invalid refresh token")
 
     if stored_token.revoked_at is not None:
-        raise HTTPException( status_code=401, detail="Refresh token already revoked" )
+        raise HTTPException(status_code=401, detail="Refresh token already revoked")
     stored_token.revoked_at = datetime.now(timezone.utc)
 
     db.commit()
 
-    return { "message": "Logout successful" }
+    return {"message": "Logout successful"}

@@ -1,23 +1,20 @@
 from typing import Annotated
+
 from fastapi import Depends, HTTPException, status
-from app.models.user import User
+
 from app.dependencies.auth import get_current_user
+from app.models.user import User
 
 
 def require_roles(*allowed_roles: str):
-    allowed = {
-        role.strip().upper()
-        for role in allowed_roles
-    }
+    allowed = {role.strip().upper() for role in allowed_roles}
 
-    def role_checker(
-        current_user: Annotated[User, Depends(get_current_user)]
-    ) -> User:
+    def role_checker(current_user: Annotated[User, Depends(get_current_user)]) -> User:
 
         if current_user.role.upper() not in allowed:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="You do not have permission to perform this action"
+                detail="You do not have permission to perform this action",
             )
 
         return current_user

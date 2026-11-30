@@ -12,10 +12,16 @@ from app.models import Department, Employee, User
 def promotion_employee(db_session, monkeypatch):
     department = Department(name="Engineering")
     admin = User(
-        username="admin", email="admin@example.com", hashed_password="test", role="ADMIN"
+        username="admin",
+        email="admin@example.com",
+        hashed_password="test",
+        role="ADMIN",
     )
     owner = User(
-        username="owner", email="owner@example.com", hashed_password="test", role="EMPLOYEE"
+        username="owner",
+        email="owner@example.com",
+        hashed_password="test",
+        role="EMPLOYEE",
     )
     db_session.add_all([department, admin, owner])
     db_session.flush()
@@ -41,7 +47,12 @@ def test_promotion_updates_profile_and_records_history(client, promotion_employe
     url = f"/employees/{employee.id}/promotions"
 
     response = client.post(
-        url, json={"new_position": "Senior", "new_salary": "60000.25", "reason": "  Led onboarding  "}
+        url,
+        json={
+            "new_position": "Senior",
+            "new_salary": "60000.25",
+            "reason": "  Led onboarding  ",
+        },
     )
     assert response.status_code == 201
     promotion = response.json()["data"]
@@ -50,7 +61,9 @@ def test_promotion_updates_profile_and_records_history(client, promotion_employe
     assert promotion["new_salary"] == "60000.25"
     assert promotion["reason"] == "Led onboarding"
 
-    response = client.post(url, json={"new_position": "Team Leader", "reason": "Leads the team"})
+    response = client.post(
+        url, json={"new_position": "Team Leader", "reason": "Leads the team"}
+    )
     assert response.status_code == 201
     assert response.json()["data"]["new_salary"] == "60000.25"
 
@@ -77,7 +90,9 @@ def test_promotion_updates_profile_and_records_history(client, promotion_employe
         {"new_position": "Senior", "reason": " "},
     ],
 )
-def test_invalid_promotion_leaves_history_and_profile_unchanged(client, promotion_employee, data):
+def test_invalid_promotion_leaves_history_and_profile_unchanged(
+    client, promotion_employee, data
+):
     employee, _ = promotion_employee
     url = f"/employees/{employee.id}/promotions"
 

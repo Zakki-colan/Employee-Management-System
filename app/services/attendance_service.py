@@ -1,10 +1,12 @@
 from datetime import date, datetime, time, timezone
-from sqlalchemy.orm import Session
+from zoneinfo import ZoneInfo
+
 from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
 from app.models.attendance import Attendance
 from app.models.employee import Employee
-from zoneinfo import ZoneInfo
 
 INDIA_TZ = ZoneInfo("Asia/Kolkata")
 
@@ -12,8 +14,10 @@ INDIA_TZ = ZoneInfo("Asia/Kolkata")
 def utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
+
 def local_now() -> datetime:
     return datetime.now(INDIA_TZ).replace(microsecond=0)
+
 
 def as_utc(value: datetime | time, attendance_date: date | None = None) -> datetime:
     if isinstance(value, time):
@@ -41,23 +45,30 @@ def session_seconds(attendance: Attendance, now: datetime | None = None) -> int:
     seconds = int((check_out - check_in).total_seconds())
     return max(0, seconds)
 
+
 def check_in(employee_id: int, db: Session):
-    employee = db.query(Employee).filter( Employee.id == employee_id ).first()
+    employee = db.query(Employee).filter(Employee.id == employee_id).first()
 
     if not employee:
-        raise HTTPException( status_code=404, detail="Employee Not Found" )
+        raise HTTPException(status_code=404, detail="Employee Not Found")
     current_time = utc_now()
     today = current_time.astimezone(INDIA_TZ).date()
 
-    open_attendance = db.query(Attendance).filter(
-        Attendance.employee_id == employee_id,
-        Attendance.check_out.is_(None)
-    ).with_for_update().first()
+    open_attendance = (
+        db.query(Attendance)
+        .filter(Attendance.employee_id == employee_id, Attendance.check_out.is_(None))
+        .with_for_update()
+        .first()
+    )
 
     if open_attendance:
-        raise HTTPException( status_code=400, detail="Please complete your previous check-out first." )
+        raise HTTPException(
+            status_code=400, detail="Please complete your previous check-out first."
+        )
 
-    attendance = Attendance( employee_id=employee_id, date=today, check_in=current_time, status="PRESENT")
+    attendance = Attendance(
+        employee_id=employee_id, date=today, check_in=current_time, status="PRESENT"
+    )
 
     try:
         db.add(attendance)
@@ -65,23 +76,24 @@ def check_in(employee_id: int, db: Session):
         db.refresh(attendance)
     except IntegrityError:
         db.rollback()
-        raise HTTPException(status_code=400, detail="Please complete your previous check-out first.")
+        raise HTTPException(
+            status_code=400, detail="Please complete your previous check-out first."
+        )
 
     return attendance
 
+
 def check_out(employee_id: int, db: Session):
-    attendance = db.query(Attendance).filter(
-        Attendance.employee_id == employee_id,
-        Attendance.check_out.is_(None)
-    ).order_by(
-        Attendance.id.desc()
-    ).with_for_update().first()
+    attendance = (
+        db.query(Attendance)
+        .filter(Attendance.employee_id == employee_id, Attendance.check_out.is_(None))
+        .order_by(Attendance.id.desc())
+        .with_for_update()
+        .first()
+    )
 
     if not attendance:
-        raise HTTPException(
-            status_code=404,
-            detail="No active check-in found."
-        )
+        raise HTTPException(status_code=404, detail="No active check-in found.")
 
     # Use UTC consistently
     current_time = utc_now()
@@ -89,10 +101,7 @@ def check_out(employee_id: int, db: Session):
     check_in_time = as_utc(attendance.check_in, attendance.date)
 
     if current_time <= check_in_time:
-        raise HTTPException(
-            status_code=400,
-            detail="Check-out must be after check-in."
-        )
+        raise HTTPException(status_code=400, detail="Check-out must be after check-in.")
 
     attendance.check_out = current_time
 
@@ -105,6 +114,7 @@ def check_out(employee_id: int, db: Session):
 
     return attendance
 
+
 def get_all_attendance(db: Session, employee_id: int | None = None):
     query = db.query(Attendance)
 
@@ -116,9 +126,11 @@ def get_all_attendance(db: Session, employee_id: int | None = None):
         Attendance.id.desc(),
     ).all()
 
+
 def get_attendance_by_date(attendance_date: date, db: Session):
 
-    return db.query(Attendance).filter( Attendance.date == attendance_date ).all()
+    return db.query(Attendance).filter(Attendance.date == attendance_date).all()
+
 
 def calculate_working_hours(attendance):
     total_seconds = session_seconds(attendance)
@@ -134,11 +146,18 @@ def calculate_working_hours(attendance):
     }
 
 
-def get_daily_attendance_summary(employee_id: int, attendance_date: date, db: Session, now: datetime | None = None):
-    attendances = db.query(Attendance).filter(
-        Attendance.employee_id == employee_id,
-        Attendance.date == attendance_date,
-    ).order_by(Attendance.id.asc()).all()
+def get_daily_attendance_summary(
+    employee_id: int, attendance_date: date, db: Session, now: datetime | None = None
+):
+    attendances = (
+        db.query(Attendance)
+        .filter(
+            Attendance.employee_id == employee_id,
+            Attendance.date == attendance_date,
+        )
+        .order_by(Attendance.id.asc())
+        .all()
+    )
 
     now = now or local_now()
     sessions = []
@@ -157,14 +176,22 @@ def get_daily_attendance_summary(employee_id: int, attendance_date: date, db: Se
             completed_sessions += 1
 
         check_in_utc = as_utc(attendance.check_in, attendance.date)
-        check_out_utc = as_utc(attendance.check_out, attendance.date) if attendance.check_out else None
-        sessions.append({
-            "session": index,
-            "check_in": check_in_utc.strftime("%H:%M:%S"),
-            "check_out": check_out_utc.strftime("%H:%M:%S") if check_out_utc else None,
-            "working_hours": format_duration(seconds),
-            "status": status,
-        })
+        check_out_utc = (
+            as_utc(attendance.check_out, attendance.date)
+            if attendance.check_out
+            else None
+        )
+        sessions.append(
+            {
+                "session": index,
+                "check_in": check_in_utc.strftime("%H:%M:%S"),
+                "check_out": check_out_utc.strftime("%H:%M:%S")
+                if check_out_utc
+                else None,
+                "working_hours": format_duration(seconds),
+                "status": status,
+            }
+        )
 
     return {
         "employee_id": employee_id,
@@ -181,7 +208,9 @@ def get_daily_attendance_summary(employee_id: int, attendance_date: date, db: Se
     }
 
 
-def get_today_attendance_summary(employee_id: int, db: Session, now: datetime | None = None):
+def get_today_attendance_summary(
+    employee_id: int, db: Session, now: datetime | None = None
+):
     today = (now or local_now()).date()
     return get_daily_attendance_summary(employee_id, today, db, now)
 
@@ -195,10 +224,7 @@ def get_monthly_attendance_summary(
 ):
 
     if month < 1 or month > 12:
-        raise HTTPException(
-            status_code=400,
-            detail="Month must be between 1 and 12."
-        )
+        raise HTTPException(status_code=400, detail="Month must be between 1 and 12.")
 
     start_date = date(year, month, 1)
 
@@ -207,11 +233,16 @@ def get_monthly_attendance_summary(
     else:
         end_date = date(year, month + 1, 1)
 
-    attendances = db.query(Attendance).filter(
-        Attendance.employee_id == employee_id,
-        Attendance.date >= start_date,
-        Attendance.date < end_date
-    ).order_by(Attendance.date.asc()).all()
+    attendances = (
+        db.query(Attendance)
+        .filter(
+            Attendance.employee_id == employee_id,
+            Attendance.date >= start_date,
+            Attendance.date < end_date,
+        )
+        .order_by(Attendance.date.asc())
+        .all()
+    )
 
     now = now or utc_now()
     daily_totals: dict[date, int] = {}

@@ -1,5 +1,13 @@
 from typing import Literal
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 RegistrationRole = Literal["EMPLOYEE", "ADMIN", "MANAGER", "HR", "PROJECT_COORDINATOR"]
 
@@ -7,7 +15,12 @@ RegistrationRole = Literal["EMPLOYEE", "ADMIN", "MANAGER", "HR", "PROJECT_COORDI
 class UserRegister(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    username: str = Field(min_length=1, max_length=50, pattern=r"^[A-Za-z ]+$", json_schema_extra={"example": "Rahul Kumar"})
+    username: str = Field(
+        min_length=1,
+        max_length=50,
+        pattern=r"^[A-Za-z ]+$",
+        json_schema_extra={"example": "Rahul Kumar"},
+    )
     email: EmailStr
     password: str = Field(min_length=8)
     role: RegistrationRole = Field(
@@ -32,6 +45,7 @@ class UserAccountUpdate(BaseModel):
             raise ValueError("Account fields cannot be null")
         return self
 
+
 class UserLogin(BaseModel):
     email: str = Field(
         min_length=1,
@@ -45,10 +59,14 @@ class UserLogin(BaseModel):
     def strip_login_identifier(cls, value: str) -> str:
         return value.strip()
 
+
 class UserRoleUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    role: Literal["EMPLOYEE", "ADMIN", "SUPER_ADMIN", "MANAGER", "HR", "PROJECT_COORDINATOR"]
+    role: Literal[
+        "EMPLOYEE", "ADMIN", "SUPER_ADMIN", "MANAGER", "HR", "PROJECT_COORDINATOR"
+    ]
+
 
 class UserResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -56,18 +74,21 @@ class UserResponse(BaseModel):
     username: str
     email: EmailStr
     role: str
-    # is_active: bool
+
 
 class Token(BaseModel):
     user: UserResponse
     access_token: str
     token_type: str
 
+
 class TokenData(BaseModel):
     email: EmailStr | None = None
-    
+
+
 class RefreshTokenRequest(BaseModel):
     refresh_token: str = Field(min_length=20)
+
 
 class LogoutRequest(BaseModel):
     refresh_token: str = Field(min_length=20)

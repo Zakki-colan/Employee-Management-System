@@ -9,10 +9,10 @@ from app.models.holiday import Holiday
 from app.models.leave import Leave
 from app.models.leave_balance import LeaveBalance
 from app.models.leave_type import LeaveType
+from app.models.notification import Notification
 from app.models.user import User
 from app.schemas.leave import LeaveCreate, LeaveDecision, LeaveStatus
 from app.services.attendance_service import local_now
-
 
 LEAVE_APPROVER_ROLES = {
     "ADMIN",
@@ -58,18 +58,24 @@ def default_leave_balance(
 def get_leave_balance(
     employee_id: int, leave_type: str, year: int, db: Session
 ) -> LeaveBalance:
-    balance = db.query(LeaveBalance).filter_by(
-        employee_id=employee_id, leave_type=leave_type, year=year
-    ).first()
+    balance = (
+        db.query(LeaveBalance)
+        .filter_by(employee_id=employee_id, leave_type=leave_type, year=year)
+        .first()
+    )
     if balance is not None:
         return balance
 
-    accepted_leaves = db.query(Leave).filter(
-        Leave.employee_id == employee_id,
-        Leave.status == "ACCEPTED",
-        Leave.start_date >= date(year, 1, 1),
-        Leave.start_date <= date(year, 12, 31),
-    ).all()
+    accepted_leaves = (
+        db.query(Leave)
+        .filter(
+            Leave.employee_id == employee_id,
+            Leave.status == "ACCEPTED",
+            Leave.start_date >= date(year, 1, 1),
+            Leave.start_date <= date(year, 12, 31),
+        )
+        .all()
+    )
     return default_leave_balance(employee_id, leave_type, year, accepted_leaves, db)
 
 
@@ -93,7 +99,9 @@ def validate_leave_approver(approver_id: int, requester_id: int, db: Session):
     if approver.id == requester_id:
         raise HTTPException(status_code=400, detail="You cannot approve your own leave")
     if not approver.is_active:
-        raise HTTPException(status_code=400, detail="Selected approver account is inactive")
+        raise HTTPException(
+            status_code=400, detail="Selected approver account is inactive"
+        )
     if approver.role.strip().upper() not in LEAVE_APPROVER_ROLES:
         raise HTTPException(
             status_code=400, detail="Selected user is not an authorized leave approver"
@@ -109,9 +117,11 @@ class InvalidLeaveType(HTTPException):
 
 
 def get_available_leave_types(db: Session) -> dict[int, str]:
-    active_types = db.query(LeaveType.id, LeaveType.name).filter(
-        LeaveType.is_active.is_(True)
-    ).order_by(LeaveType.id)
+    active_types = (
+        db.query(LeaveType.id, LeaveType.name)
+        .filter(LeaveType.is_active.is_(True))
+        .order_by(LeaveType.id)
+    )
     return {
         type_id: name
         for type_id, name in active_types
@@ -120,9 +130,9 @@ def get_available_leave_types(db: Session) -> dict[int, str]:
 
 
 def apply_leave(employee_id: int, data: LeaveCreate, db: Session):
-    employee = db.query(Employee).filter(
-        Employee.id == employee_id
-    ).with_for_update().first()
+    employee = (
+        db.query(Employee).filter(Employee.id == employee_id).with_for_update().first()
+    )
 
     if not employee:
         raise HTTPException(
@@ -156,7 +166,8 @@ def apply_leave(employee_id: int, data: LeaveCreate, db: Session):
 
     if data.start_date.year != data.end_date.year:
         raise HTTPException(
-            status_code=400, detail="Leave requests across different years are not supported"
+            status_code=400,
+            detail="Leave requests across different years are not supported",
         )
 
     leave_days = calculate_leave_days(data.start_date, data.end_date, db)
@@ -176,7 +187,8 @@ def apply_leave(employee_id: int, data: LeaveCreate, db: Session):
 
     if leave_days > available_days:
         raise HTTPException(
-            status_code=400, detail=f"Insufficient leave balance. Available days: {available_days}"
+            status_code=400,
+            detail=f"Insufficient leave balance. Available days: {available_days}",
         )
 
     validate_leave_approver(data.assigned_to_user_id, employee.user_id, db)
@@ -194,9 +206,23 @@ def apply_leave(employee_id: int, data: LeaveCreate, db: Session):
         approved_by=None,
     )
 
-    db.add(leave)
-    db.commit()
-    db.refresh(leave)
+    notification = Notification(
+        user_id=data.assigned_to_user_id,
+        title="New leave request",
+        message=(
+            f"{employee.full_name} requested {leave_type_name} leave "
+            f"from {data.start_date} to {data.end_date}."
+        ),
+        notification_type="LEAVE",
+        is_read=False,
+    )
+    db.add_all([leave, notification])
+    try:
+        db.commit()
+        db.refresh(leave)
+    except Exception:
+        db.rollback()
+        raise
 
     return leave
 
@@ -204,8 +230,10 @@ def apply_leave(employee_id: int, data: LeaveCreate, db: Session):
 def get_employee_leaves(
     employee_id: int, db: Session, *, status: LeaveStatus | None = None
 ):
-    query = db.query(Leave).options(joinedload(Leave.leave_type_detail)).filter(
-        Leave.employee_id == employee_id
+    query = (
+        db.query(Leave)
+        .options(joinedload(Leave.leave_type_detail))
+        .filter(Leave.employee_id == employee_id)
     )
     if status is not None:
         query = query.filter(Leave.status == status)
@@ -226,7 +254,9 @@ def get_employee_leave_balances(
                 balances[year, leave_type] = default_leave_balance(
                     employee_id, leave_type, year, leaves, db
                 )
-    return sorted(balances.values(), key=lambda balance: (-balance.year, balance.leave_type))
+    return sorted(
+        balances.values(), key=lambda balance: (-balance.year, balance.leave_type)
+    )
 
 
 def get_all_leaves(db: Session):
@@ -234,21 +264,15 @@ def get_all_leaves(db: Session):
 
 
 def lock_leave_for_balance_change(leave_id: int, db: Session) -> Leave:
-    employee_id = db.query(Leave.employee_id).filter(
-        Leave.id == leave_id
-    ).scalar()
+    employee_id = db.query(Leave.employee_id).filter(Leave.id == leave_id).scalar()
     if employee_id is None:
         raise HTTPException(
             status_code=404,
             detail="Leave request not found",
         )
 
-    db.query(Employee.id).filter(
-        Employee.id == employee_id
-    ).with_for_update().one()
-    leave = db.query(Leave).filter(
-        Leave.id == leave_id
-    ).with_for_update().first()
+    db.query(Employee.id).filter(Employee.id == employee_id).with_for_update().one()
+    leave = db.query(Leave).filter(Leave.id == leave_id).with_for_update().first()
     if leave is None:
         raise HTTPException(
             status_code=404,
@@ -257,7 +281,9 @@ def lock_leave_for_balance_change(leave_id: int, db: Session) -> Leave:
     return leave
 
 
-def review_leave(leave_id: int, data: LeaveDecision, approver_user_id: int, db: Session):
+def review_leave(
+    leave_id: int, data: LeaveDecision, approver_user_id: int, db: Session
+):
     leave = lock_leave_for_balance_change(leave_id, db)
     if leave.status != "PENDING":
         raise HTTPException(
@@ -289,13 +315,10 @@ def review_leave(leave_id: int, data: LeaveDecision, approver_user_id: int, db: 
             leave.start_date.year,
             db,
         )
-        leave_days = (
-            leave.leave_days
-            or calculate_leave_days(
-                leave.start_date,
-                leave.end_date,
-                db,
-            )
+        leave_days = leave.leave_days or calculate_leave_days(
+            leave.start_date,
+            leave.end_date,
+            db,
         )
 
         available_days = balance.total_days - balance.used_days
@@ -322,24 +345,34 @@ def review_leave(leave_id: int, data: LeaveDecision, approver_user_id: int, db: 
 def withdraw_leave(leave_id: int, employee_id: int, db: Session) -> Leave:
     leave = lock_leave_for_balance_change(leave_id, db)
     if leave.employee_id != employee_id:
-        raise HTTPException(status_code=403, detail="You can only withdraw your own leave")
+        raise HTTPException(
+            status_code=403, detail="You can only withdraw your own leave"
+        )
     if leave.status == "WITHDRAWN":
         return leave
     if leave.status != "ACCEPTED":
-        raise HTTPException(status_code=400, detail="Only approved leave can be withdrawn")
+        raise HTTPException(
+            status_code=400, detail="Only approved leave can be withdrawn"
+        )
     if leave.start_date < local_now().date():
         raise HTTPException(
             status_code=400,
             detail="Approved leave can only be withdrawn on or before its start date",
         )
 
-    balance = db.query(LeaveBalance).filter_by(
-        employee_id=employee_id,
-        leave_type=leave_type_for_balance(leave.leave_type),
-        year=leave.start_date.year,
-    ).first()
+    balance = (
+        db.query(LeaveBalance)
+        .filter_by(
+            employee_id=employee_id,
+            leave_type=leave_type_for_balance(leave.leave_type),
+            year=leave.start_date.year,
+        )
+        .first()
+    )
     if balance is not None:
-        days = leave.leave_days or calculate_leave_days(leave.start_date, leave.end_date, db)
+        days = leave.leave_days or calculate_leave_days(
+            leave.start_date, leave.end_date, db
+        )
         balance.used_days = max(0, balance.used_days - days)
 
     leave.status = "WITHDRAWN"
@@ -348,23 +381,33 @@ def withdraw_leave(leave_id: int, employee_id: int, db: Session) -> Leave:
 
 
 def delete_leave(leave_id: int, db: Session):
-    leave = db.query(Leave).filter(Leave.id == leave_id).populate_existing().with_for_update().first()
+    leave = (
+        db.query(Leave)
+        .filter(Leave.id == leave_id)
+        .populate_existing()
+        .with_for_update()
+        .first()
+    )
 
     if not leave:
-        raise HTTPException( status_code=404, detail="Your Leave Request is not found" )
+        raise HTTPException(status_code=404, detail="Your Leave Request is not found")
     if leave.status.strip().upper() != "PENDING":
-        raise HTTPException( status_code=400, detail="Only pending leave requests can be deleted" )
+        raise HTTPException(
+            status_code=400, detail="Only pending leave requests can be deleted"
+        )
 
     db.delete(leave)
     db.commit()
 
-    return { "message": "Your Leave Request Deleted Successfully" }
+    return {"message": "Your Leave Request Deleted Successfully"}
+
 
 def calculate_leave_days(start_date, end_date, db: Session):
-    holidays = db.query(Holiday.holiday_date).filter(
-        Holiday.holiday_date >= start_date,
-        Holiday.holiday_date <= end_date
-    ).all()
+    holidays = (
+        db.query(Holiday.holiday_date)
+        .filter(Holiday.holiday_date >= start_date, Holiday.holiday_date <= end_date)
+        .all()
+    )
     holiday_dates = {holiday[0] for holiday in holidays}
     total_days = 0
     current_date = start_date

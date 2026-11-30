@@ -1,9 +1,11 @@
 from decimal import Decimal
 from typing import cast
+
 from fastapi import HTTPException
 from sqlalchemy import select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
+
 from app.models.employee import Employee
 from app.models.employee_promotion import EmployeePromotion
 from app.schemas.employee_promotion import PromotionCreate
@@ -18,7 +20,9 @@ def promote_employee(
     new_salary = employee.salary if data.new_salary is None else data.new_salary
 
     if employee.position == new_position:
-        raise HTTPException(400, "Choose a position different from the employee's current position")
+        raise HTTPException(
+            400, "Choose a position different from the employee's current position"
+        )
     if Decimal(str(new_salary)) < Decimal(str(employee.salary)):
         raise HTTPException(400, "A promotion cannot reduce the employee's salary")
 
@@ -47,7 +51,9 @@ def promote_employee(
             ),
         )
         if result.rowcount != 1:
-            raise HTTPException(409, "The employee record changed. Refresh it and try again.")
+            raise HTTPException(
+                409, "The employee record changed. Refresh it and try again."
+            )
 
         db.add(promotion)
         db.commit()

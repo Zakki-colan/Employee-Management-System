@@ -1,9 +1,10 @@
 from logging.config import fileConfig
 
-from alembic import context
 from dotenv import load_dotenv
-import app.models
-from app.databased import Base, DATABASE_URL, engine
+
+import app.models  # noqa: F401  # Register the tables in Base.metadata.
+from alembic import context
+from app.databased import DATABASE_URL, Base, engine
 
 load_dotenv()
 
@@ -59,9 +60,7 @@ def run_migrations_online() -> None:
 
     """
     with engine.connect() as connection:
-        context.configure(
-            connection=connection, target_metadata=target_metadata
-        )
+        context.configure(connection=connection, target_metadata=target_metadata)
 
         with context.begin_transaction():
             context.run_migrations()

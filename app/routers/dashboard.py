@@ -1,18 +1,16 @@
-
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
 from app.databased import get_db
-from app.models.user import User
-from app.models.employee import Employee
-from app.models.department import Department
-from app.models.leave import Leave
-from app.models.attendance import Attendance
 from app.dependencies.permissions import get_current_admin
+from app.models.attendance import Attendance
+from app.models.department import Department
+from app.models.employee import Employee
+from app.models.leave import Leave
+from app.models.user import User
 from app.utils.response import success_response
-
 
 router = APIRouter()
 
@@ -26,9 +24,7 @@ def get_dashboard(
     total_departments = db.query(Department).count()
     total_leaves = db.query(Leave).count()
 
-    pending_leaves = db.query(Leave).filter(
-        Leave.status == "PENDING"
-    ).count()
+    pending_leaves = db.query(Leave).filter(Leave.status == "PENDING").count()
 
     total_attendance = db.query(Attendance).count()
 

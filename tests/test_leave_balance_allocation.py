@@ -41,12 +41,16 @@ def test_employee_receives_automatic_annual_leave_allowances(monkeypatch):
             is_active=True,
         )
         department = Department(name="Leave Balance Test")
-        db.add_all([
-            admin, employee_user, department,
-            LeaveType(id=2, name="Casual Leave"),
-            LeaveType(id=10, name="Historical Leave", is_active=False),
-            LeaveType(id=11, name="Unsupported Leave"),
-        ])
+        db.add_all(
+            [
+                admin,
+                employee_user,
+                department,
+                LeaveType(id=2, name="Casual Leave"),
+                LeaveType(id=10, name="Historical Leave", is_active=False),
+                LeaveType(id=11, name="Unsupported Leave"),
+            ]
+        )
         db.commit()
         db.refresh(admin)
         db.refresh(employee_user)
@@ -76,7 +80,10 @@ def test_employee_receives_automatic_annual_leave_allowances(monkeypatch):
     try:
         with TestClient(app) as client:
             leave_date = date.today() + timedelta(days=1)
-            while leave_date.weekday() != 4 or leave_date.year != (leave_date + timedelta(days=3)).year:
+            while (
+                leave_date.weekday() != 4
+                or leave_date.year != (leave_date + timedelta(days=3)).year
+            ):
                 leave_date += timedelta(days=1)
             holiday_date = leave_date + timedelta(days=3)
             headers = {"Authorization": f"Bearer {token}"}
@@ -97,16 +104,26 @@ def test_employee_receives_automatic_annual_leave_allowances(monkeypatch):
             assert types.json()["data"] == [{"id": 2, "name": "Casual Leave"}]
             history_endpoint = "/leaves/history"
             status_parameter = next(
-                parameter for parameter in paths[history_endpoint]["get"]["parameters"]
+                parameter
+                for parameter in paths[history_endpoint]["get"]["parameters"]
                 if parameter["name"] == "status"
             )
             assert status_parameter["schema"]["enum"] == [
-                "ALL", "PENDING", "ACCEPTED", "REJECTED", "WITHDRAWN"
+                "ALL",
+                "PENDING",
+                "ACCEPTED",
+                "REJECTED",
+                "WITHDRAWN",
             ]
             assert client.get(history_endpoint).status_code == 401
-            assert client.get(
-                history_endpoint, params={"status": "UNKNOWN"}, headers=employee_headers
-            ).status_code == 400
+            assert (
+                client.get(
+                    history_endpoint,
+                    params={"status": "UNKNOWN"},
+                    headers=employee_headers,
+                ).status_code
+                == 400
+            )
 
             application = {
                 "start_date": leave_date.isoformat(),
@@ -121,7 +138,10 @@ def test_employee_receives_automatic_annual_leave_allowances(monkeypatch):
                     headers=employee_headers,
                 )
                 assert invalid.status_code == 400
-                assert invalid.json()["data"]["available_leave_types"] == types.json()["data"]
+                assert (
+                    invalid.json()["data"]["available_leave_types"]
+                    == types.json()["data"]
+                )
 
             leave_response = client.post(
                 "/leaves/",
@@ -141,15 +161,19 @@ def test_employee_receives_automatic_annual_leave_allowances(monkeypatch):
 
             my_leaves = client.get("/leaves/my-leaves", headers=employee_headers)
             (balance,) = [
-                row for row in my_leaves.json()["meta"]["leave_balances"]
-                if row["year"] == leave_date.year and row["leave_type"] == "Casual Leave"
+                row
+                for row in my_leaves.json()["meta"]["leave_balances"]
+                if row["year"] == leave_date.year
+                and row["leave_type"] == "Casual Leave"
             ]
             assert balance["total_days"] == 12
             assert balance["used_days"] == 0
             assert balance["remaining_days"] == 12
 
             leave_id = leave_response.json()["data"]["id"]
-            pending = client.get(history_endpoint, params={"status": "PENDING"}, headers=employee_headers)
+            pending = client.get(
+                history_endpoint, params={"status": "PENDING"}, headers=employee_headers
+            )
             assert pending.status_code == 200
             assert [record["id"] for record in pending.json()["data"]] == [leave_id]
 
@@ -168,27 +192,40 @@ def test_employee_receives_automatic_annual_leave_allowances(monkeypatch):
                 ("REJECTED", []),
             ):
                 params = {} if status_filter is None else {"status": status_filter}
-                history = client.get(history_endpoint, params=params, headers=employee_headers)
+                history = client.get(
+                    history_endpoint, params=params, headers=employee_headers
+                )
                 assert history.status_code == 200
-                assert [record["id"] for record in history.json()["data"]] == expected_ids
+                assert [
+                    record["id"] for record in history.json()["data"]
+                ] == expected_ids
 
             my_leaves = client.get("/leaves/my-leaves", headers=employee_headers)
             (balance,) = [
-                row for row in my_leaves.json()["meta"]["leave_balances"]
-                if row["year"] == leave_date.year and row["leave_type"] == "Casual Leave"
+                row
+                for row in my_leaves.json()["meta"]["leave_balances"]
+                if row["year"] == leave_date.year
+                and row["leave_type"] == "Casual Leave"
             ]
             assert balance["used_days"] == 1
             assert balance["remaining_days"] == 11
 
             withdrawal_endpoint = f"/leaves/{leave_id}/withdraw"
             monkeypatch.setattr(
-                leave_service, "local_now",
-                lambda: datetime.combine(leave_date + timedelta(days=1), datetime.min.time()),
+                leave_service,
+                "local_now",
+                lambda: datetime.combine(
+                    leave_date + timedelta(days=1), datetime.min.time()
+                ),
             )
-            assert client.patch(withdrawal_endpoint, headers=employee_headers).status_code == 400
+            assert (
+                client.patch(withdrawal_endpoint, headers=employee_headers).status_code
+                == 400
+            )
 
             monkeypatch.setattr(
-                leave_service, "local_now",
+                leave_service,
+                "local_now",
                 lambda: datetime.combine(leave_date, datetime.min.time()),
             )
             for _ in range(2):
@@ -197,19 +234,25 @@ def test_employee_receives_automatic_annual_leave_allowances(monkeypatch):
                 assert withdrawal.json()["data"]["status"] == "WITHDRAWN"
 
             history = client.get(
-                history_endpoint, params={"status": "WITHDRAWN"}, headers=employee_headers
+                history_endpoint,
+                params={"status": "WITHDRAWN"},
+                headers=employee_headers,
             )
             assert [record["id"] for record in history.json()["data"]] == [leave_id]
             my_leaves = client.get("/leaves/my-leaves", headers=employee_headers)
             (balance,) = [
-                row for row in my_leaves.json()["meta"]["leave_balances"]
-                if row["year"] == leave_date.year and row["leave_type"] == "Casual Leave"
+                row
+                for row in my_leaves.json()["meta"]["leave_balances"]
+                if row["year"] == leave_date.year
+                and row["leave_type"] == "Casual Leave"
             ]
             assert balance["used_days"] == 0
             assert balance["remaining_days"] == 12
 
             reapplication = client.post(
-                "/leaves/", json={**application, "leave_type_id": 2}, headers=employee_headers
+                "/leaves/",
+                json={**application, "leave_type_id": 2},
+                headers=employee_headers,
             )
             assert reapplication.status_code == 201
     finally:

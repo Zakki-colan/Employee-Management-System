@@ -1,10 +1,12 @@
 from datetime import date
 from decimal import Decimal
+
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
+
 from app.databased import Base
-from app.models import Attendance, Department, Employee, Leave, User
-from app.schemas.employee import EmployeeCreate, EmployeeResponse, EmployeePosition
+from app.models import Department, User
+from app.schemas.employee import EmployeeCreate, EmployeePosition, EmployeeResponse
 from app.services.employee_service import create_employee
 
 

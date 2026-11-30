@@ -8,7 +8,12 @@ from app.dependencies.auth import get_current_user, get_current_user_optional
 from app.dependencies.permissions import get_current_admin
 from app.models.leave import Leave
 from app.models.user import User
-from app.schemas.leave import LeaveCreate, LeaveDecision, LeaveHistoryStatus, LeaveResponse
+from app.schemas.leave import (
+    LeaveCreate,
+    LeaveDecision,
+    LeaveHistoryStatus,
+    LeaveResponse,
+)
 from app.services import leave_service
 from app.utils.response import error_response, success_response
 
@@ -161,9 +166,7 @@ def get_my_leaves(
                     "leave_type": balance.leave_type,
                     "total_days": balance.total_days,
                     "used_days": balance.used_days,
-                    "remaining_days": (
-                        balance.total_days - balance.used_days
-                    ),
+                    "remaining_days": (balance.total_days - balance.used_days),
                 }
                 for balance in balances
             ]
@@ -224,10 +227,13 @@ def delete_leave(
     db: Annotated[Session, Depends(get_db)],
     current_user: Annotated[User, Depends(get_current_user)],
 ):
-    leave = db.query(Leave).filter( Leave.id == leave_id ).first()
+    leave = db.query(Leave).filter(Leave.id == leave_id).first()
 
     if not leave:
-        raise HTTPException( status_code=404, detail="Leave request not found", )
+        raise HTTPException(
+            status_code=404,
+            detail="Leave request not found",
+        )
     is_admin = current_user.role.upper() in {
         "ADMIN",
         "SUPER_ADMIN",
@@ -237,7 +243,14 @@ def delete_leave(
         and current_user.employee.id == leave.employee_id
     )
     if not is_admin and not is_owner:
-        raise HTTPException( status_code=403, detail="Permission denied", )
+        raise HTTPException(
+            status_code=403,
+            detail="Permission denied",
+        )
     leave_service.delete_leave(leave_id, db)
 
-    return success_response( message="Leave request deleted successfully", data={}, status_code=status.HTTP_200_OK, )
+    return success_response(
+        message="Leave request deleted successfully",
+        data={},
+        status_code=status.HTTP_200_OK,
+    )

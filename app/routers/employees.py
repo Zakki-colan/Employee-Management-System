@@ -1,24 +1,22 @@
-
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.databased import get_db
+from app.dependencies.auth import get_current_user
+from app.dependencies.permissions import get_current_admin
 from app.models.user import User
 from app.schemas.employee import (
     EmployeeCreate,
+    EmployeePaginatedResponse,
     EmployeePatch,
     EmployeeResponse,
     EmployeeSelfUpdate,
     EmployeeUpdate,
-    EmployeePaginatedResponse,
 )
 from app.services import employee_service
-from app.dependencies.auth import get_current_user
-from app.dependencies.permissions import get_current_admin
 from app.utils.response import success_response
-
 
 router = APIRouter()
 
@@ -36,9 +34,9 @@ def get_employees(
         page_size=page_size,
     )
 
-    employee_data = EmployeePaginatedResponse.model_validate(
-        result
-    ).model_dump(mode="json")
+    employee_data = EmployeePaginatedResponse.model_validate(result).model_dump(
+        mode="json"
+    )
 
     return success_response(
         message="Employees retrieved successfully",
@@ -79,9 +77,7 @@ def get_employee_by_id(
             detail="You are not authorized to view employee profiles",
         )
 
-    employee_data = EmployeeResponse.model_validate(
-        employee
-    ).model_dump(mode="json")
+    employee_data = EmployeeResponse.model_validate(employee).model_dump(mode="json")
 
     return success_response(
         message="Employee retrieved successfully",
@@ -98,9 +94,7 @@ def create_employee(
 ):
     employee = employee_service.create_employee(data, db)
 
-    employee_data = EmployeeResponse.model_validate(
-        employee
-    ).model_dump(mode="json")
+    employee_data = EmployeeResponse.model_validate(employee).model_dump(mode="json")
 
     return success_response(
         message="Employee created successfully",
@@ -122,9 +116,7 @@ def update_employee(
         db,
     )
 
-    employee_data = EmployeeResponse.model_validate(
-        employee
-    ).model_dump(mode="json")
+    employee_data = EmployeeResponse.model_validate(employee).model_dump(mode="json")
 
     return success_response(
         message="Employee updated successfully",
@@ -151,9 +143,7 @@ def update_my_profile(
         db,
     )
 
-    employee_data = EmployeeResponse.model_validate(
-        employee
-    ).model_dump(mode="json")
+    employee_data = EmployeeResponse.model_validate(employee).model_dump(mode="json")
 
     return success_response(
         message="Your profile updated successfully",
@@ -175,9 +165,7 @@ def patch_employee(
         db,
     )
 
-    employee_data = EmployeeResponse.model_validate(
-        employee
-    ).model_dump(mode="json")
+    employee_data = EmployeeResponse.model_validate(employee).model_dump(mode="json")
 
     return success_response(
         message="Employee updated successfully",

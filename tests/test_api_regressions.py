@@ -63,17 +63,25 @@ def test_delete_employee_with_leave_balance(client, db_session, employee_profile
     employee_id = employee_profile.id
     other_id = other_employee.id
     day = date(2026, 1, 5)
-    db_session.add_all([
-        Attendance(
-            employee_id=employee_id,
-            date=day,
-            check_in=datetime(2026, 1, 5, 9, tzinfo=timezone.utc),
-            status="PRESENT",
-        ),
-        Leave(employee_id=employee_id, leave_type_id=2, start_date=day, end_date=day),
-        LeaveBalance(employee_id=employee_id, leave_type="CASUAL", year=2026, total_days=12),
-        LeaveBalance(employee_id=other_id, leave_type="CASUAL", year=2026, total_days=12),
-    ])
+    db_session.add_all(
+        [
+            Attendance(
+                employee_id=employee_id,
+                date=day,
+                check_in=datetime(2026, 1, 5, 9, tzinfo=timezone.utc),
+                status="PRESENT",
+            ),
+            Leave(
+                employee_id=employee_id, leave_type_id=2, start_date=day, end_date=day
+            ),
+            LeaveBalance(
+                employee_id=employee_id, leave_type="CASUAL", year=2026, total_days=12
+            ),
+            LeaveBalance(
+                employee_id=other_id, leave_type="CASUAL", year=2026, total_days=12
+            ),
+        ]
+    )
     db_session.commit()
 
     response = client.delete(f"/employees/{employee_id}", headers=authorization(admin))
@@ -129,7 +137,50 @@ def test_checkout_in_same_second(client, employee_profile, monkeypatch):
     assert summary.json()["data"]["ongoing_sessions"] == 0
 
 
-def test_employee_updates_preserve_untouched_fields(client, db_session, employee_profile):
+def test_leave_application_notifies_only_assigned_approver(
+    client, db_session, employee_profile
+):
+    approver = create_user(db_session, "AssignedApprover", role="ADMIN")
+    other_admin = create_user(db_session, "OtherAdmin", role="ADMIN")
+    db_session.commit()
+
+    leave_day = date.today() + timedelta(days=1)
+    while leave_day.weekday() >= 5:
+        leave_day += timedelta(days=1)
+    response = client.post(
+        "/leaves/",
+        headers=authorization(employee_profile.user),
+        json={
+            "leave_type_id": 2,
+            "start_date": leave_day.isoformat(),
+            "end_date": leave_day.isoformat(),
+            "reason": "Personal work",
+            "assigned_to_user_id": approver.id,
+        },
+    )
+
+    assert response.status_code == 201, response.text
+    assigned_notifications = client.get(
+        "/notifications/", headers=authorization(approver)
+    ).json()["data"]
+    assert len(assigned_notifications) == 1
+    assert assigned_notifications[0]["notification_type"] == "LEAVE"
+    assert assigned_notifications[0]["title"] == "New leave request"
+    assert (
+        client.get("/notifications/", headers=authorization(other_admin)).json()["data"]
+        == []
+    )
+    assert (
+        client.get(
+            "/notifications/", headers=authorization(employee_profile.user)
+        ).json()["data"]
+        == []
+    )
+
+
+def test_employee_updates_preserve_untouched_fields(
+    client, db_session, employee_profile
+):
     headers = authorization(create_user(db_session, "Admin", role="ADMIN"))
     employee_profile.position = "Legacy Developer"
     db_session.commit()
@@ -138,7 +189,10 @@ def test_employee_updates_preserve_untouched_fields(client, db_session, employee
     assert client.put(path, headers=headers, json={"salary": 55000}).status_code == 400
     assert client.patch(path, headers=headers, json={}).status_code == 400
     assert client.patch(path, headers=headers, json={"phone": None}).status_code == 400
-    assert client.patch(path, headers=headers, json={"department_id": 999}).status_code == 404
+    assert (
+        client.patch(path, headers=headers, json={"department_id": 999}).status_code
+        == 404
+    )
     patched = client.patch(path, headers=headers, json={"salary": 55000})
     assert patched.status_code == 200, patched.text
     assert patched.json()["data"]["salary"] == "55000.00"
@@ -165,11 +219,22 @@ def test_department_put_replaces_and_patch_merges(client, db_session):
     db_session.commit()
     path = f"/departments/{department.id}"
 
-    assert client.put(path, headers=headers, json={"description": "Missing name"}).status_code == 400
+    assert (
+        client.put(
+            path, headers=headers, json={"description": "Missing name"}
+        ).status_code
+        == 400
+    )
     assert client.patch(path, headers=headers, json={}).status_code == 400
     assert client.patch(path, headers=headers, json={"name": None}).status_code == 400
-    assert client.patch(path, headers=headers, json={"name": "Existing"}).status_code == 400
-    assert client.patch(path, headers=headers, json={"description": "x" * 256}).status_code == 400
+    assert (
+        client.patch(path, headers=headers, json={"name": "Existing"}).status_code
+        == 400
+    )
+    assert (
+        client.patch(path, headers=headers, json={"description": "x" * 256}).status_code
+        == 400
+    )
     assert client.patch(path, json={"name": "Support"}).status_code == 401
 
     patched = client.patch(path, headers=headers, json={"name": "Support"})
@@ -181,7 +246,12 @@ def test_department_put_replaces_and_patch_merges(client, db_session):
     assert cleared.json()["data"]["name"] == "Support"
     assert cleared.json()["data"]["description"] is None
 
-    assert client.patch(path, headers=headers, json={"description": "Temporary"}).status_code == 200
+    assert (
+        client.patch(
+            path, headers=headers, json={"description": "Temporary"}
+        ).status_code
+        == 200
+    )
     replaced = client.put(path, headers=headers, json={"name": "Operations"})
     assert replaced.status_code == 200, replaced.text
     assert replaced.json()["data"]["description"] is None
@@ -193,14 +263,18 @@ def test_half_day_leave_sessions_and_balances(client, db_session, employee_profi
     admin = authorization(admin_user)
     db_session.commit()
 
-    options = client.get("/leaves/types", headers=employee).json()["meta"]["half_day_sessions"]
+    options = client.get("/leaves/types", headers=employee).json()["meta"][
+        "half_day_sessions"
+    ]
     assert options == [{"id": 1, "name": "Session 1"}, {"id": 2, "name": "Session 2"}]
 
     day = date.today() + timedelta(days=1)
     while day.weekday() != 0:
         day += timedelta(days=1)
     payload = {
-        "leave_type_id": 2, "start_date": day.isoformat(), "end_date": day.isoformat(),
+        "leave_type_id": 2,
+        "start_date": day.isoformat(),
+        "end_date": day.isoformat(),
         "reason": "Personal work",
         "assigned_to_user_id": admin_user.id,
     }
@@ -209,16 +283,27 @@ def test_half_day_leave_sessions_and_balances(client, db_session, employee_profi
         return client.post("/leaves/", headers=employee, json={**payload, **fields})
 
     def used_days():
-        balances = client.get("/leaves/my-leaves", headers=employee).json()["meta"]["leave_balances"]
+        balances = client.get("/leaves/my-leaves", headers=employee).json()["meta"][
+            "leave_balances"
+        ]
         return next(
-            balance["used_days"] for balance in balances
+            balance["used_days"]
+            for balance in balances
             if balance["leave_type"] == "Casual Leave" and balance["year"] == day.year
         )
 
     assert apply(half_day_session=3).status_code == 400
-    assert apply(half_day_session=1, end_date=(day + timedelta(days=1)).isoformat()).status_code == 400
+    assert (
+        apply(
+            half_day_session=1, end_date=(day + timedelta(days=1)).isoformat()
+        ).status_code
+        == 400
+    )
     saturday = (day + timedelta(days=5)).isoformat()
-    assert apply(half_day_session=2, start_date=saturday, end_date=saturday).status_code == 400
+    assert (
+        apply(half_day_session=2, start_date=saturday, end_date=saturday).status_code
+        == 400
+    )
 
     leave_ids = []
     for session in (1, 2):
@@ -234,15 +319,25 @@ def test_half_day_leave_sessions_and_balances(client, db_session, employee_profi
     assert used_days() == 0
     for index, leave_id in enumerate(leave_ids, start=1):
         path = f"/leaves/{leave_id}"
-        assert client.patch(
-            f"{path}/review", headers=admin, json={"status": "ACCEPTED", "leave_days": 2}
-        ).status_code == 400
-        assert client.patch(
-            f"{path}/review", headers=admin, json={"status": "ACCEPTED"}
-        ).status_code == 200
+        assert (
+            client.patch(
+                f"{path}/review",
+                headers=admin,
+                json={"status": "ACCEPTED", "leave_days": 2},
+            ).status_code
+            == 400
+        )
+        assert (
+            client.patch(
+                f"{path}/review", headers=admin, json={"status": "ACCEPTED"}
+            ).status_code
+            == 200
+        )
         assert used_days() == index * 0.5
 
-    history = client.get("/leaves/history?status=ACCEPTED", headers=employee).json()["data"]
+    history = client.get("/leaves/history?status=ACCEPTED", headers=employee).json()[
+        "data"
+    ]
     assert {row["half_day_session"] for row in history} == {1, 2}
 
     withdraw = f"/leaves/{leave_ids[0]}/withdraw"
@@ -253,7 +348,10 @@ def test_half_day_leave_sessions_and_balances(client, db_session, employee_profi
 
     full_day = (day + timedelta(days=1)).isoformat()
     assert apply(start_date=full_day, end_date=full_day).status_code == 201
-    assert apply(half_day_session=2, start_date=full_day, end_date=full_day).status_code == 400
+    assert (
+        apply(half_day_session=2, start_date=full_day, end_date=full_day).status_code
+        == 400
+    )
 
 
 def test_leave_history_swagger_keeps_status_dropdown(client):
@@ -263,7 +361,11 @@ def test_leave_history_swagger_keeps_status_dropdown(client):
     assert status_filter["name"] == "status"
     assert status_filter["schema"]["default"] == "ALL"
     assert status_filter["schema"]["enum"] == [
-        "ALL", "PENDING", "ACCEPTED", "REJECTED", "WITHDRAWN"
+        "ALL",
+        "PENDING",
+        "ACCEPTED",
+        "REJECTED",
+        "WITHDRAWN",
     ]
 
     docs = client.get("/docs")
@@ -309,21 +411,37 @@ def test_employee_can_choose_approver_when_applying(
     while day.weekday() >= 5:
         day += timedelta(days=1)
     payload = {
-        "leave_type_id": 2, "start_date": day.isoformat(), "end_date": day.isoformat(),
-        "reason": "Personal work", "half_day_session": 1,
+        "leave_type_id": 2,
+        "start_date": day.isoformat(),
+        "end_date": day.isoformat(),
+        "reason": "Personal work",
+        "half_day_session": 1,
     }
     no_approver = client.post("/leaves/", headers=headers, json=payload)
     assert no_approver.status_code == 400
-    assert no_approver.json()["data"]["errors"][0]["field"] == "body.assigned_to_user_id"
+    assert (
+        no_approver.json()["data"]["errors"][0]["field"] == "body.assigned_to_user_id"
+    )
 
-    for invalid_id, expected in ((None, 400), (0, 400), (applicant.id, 400), (inactive.id, 400), (employee_user.id, 400), (9999, 404)):
+    for invalid_id, expected in (
+        (None, 400),
+        (0, 400),
+        (applicant.id, 400),
+        (inactive.id, 400),
+        (employee_user.id, 400),
+        (9999, 404),
+    ):
         response = client.post(
-            "/leaves/", headers=headers, json={**payload, "assigned_to_user_id": invalid_id}
+            "/leaves/",
+            headers=headers,
+            json={**payload, "assigned_to_user_id": invalid_id},
         )
         assert response.status_code == expected, response.text
 
     response = client.post(
-        "/leaves/", headers=headers, json={**payload, "assigned_to_user_id": approver.id}
+        "/leaves/",
+        headers=headers,
+        json={**payload, "assigned_to_user_id": approver.id},
     )
     assert response.status_code == 201, response.text
     leave = response.json()["data"]
@@ -331,22 +449,31 @@ def test_employee_can_choose_approver_when_applying(
     assert leave["status"] == "PENDING"
     paths = client.get("/openapi.json").json()["paths"]
     assert "/leaves/{leave_id}/assign" not in paths
-    assert client.patch(
-        f"/leaves/{leave['id']}/assign",
-        headers=authorization(other_approver),
-        json={"assigned_to_user_id": employee_user.id},
-    ).status_code == 404
+    assert (
+        client.patch(
+            f"/leaves/{leave['id']}/assign",
+            headers=authorization(other_approver),
+            json={"assigned_to_user_id": employee_user.id},
+        ).status_code
+        == 404
+    )
 
     review = f"/leaves/{leave['id']}/review"
-    assert client.patch(
-        review, headers=authorization(other_approver), json={"status": "ACCEPTED"}
-    ).status_code == 403
+    assert (
+        client.patch(
+            review, headers=authorization(other_approver), json={"status": "ACCEPTED"}
+        ).status_code
+        == 403
+    )
     approver.role = "EMPLOYEE"
     db_session.commit()
     for decision in ("ACCEPTED", "REJECTED"):
-        assert client.patch(
-            review, headers=authorization(approver), json={"status": decision}
-        ).status_code == 400
+        assert (
+            client.patch(
+                review, headers=authorization(approver), json={"status": decision}
+            ).status_code
+            == 400
+        )
 
     approver.role = approver_role
     db_session.commit()
@@ -365,29 +492,47 @@ def test_authentication_role_patch_is_removed(client):
 
 
 @pytest.mark.parametrize("role", ["ADMIN", "MANAGER", "HR", "PROJECT_COORDINATOR"])
-def test_super_admin_can_register_an_approver(client, db_session, employee_profile, role):
+def test_super_admin_can_register_an_approver(
+    client, db_session, employee_profile, role
+):
     super_admin = create_user(db_session, "SuperAdmin", role="SUPER_ADMIN")
     admin = create_user(db_session, "Admin", role="ADMIN")
     db_session.commit()
     payload = {
-        "username": "New Approver", "email": "new-approver@example.com",
-        "password": "test-password", "role": role,
+        "username": "New Approver",
+        "email": "new-approver@example.com",
+        "password": "test-password",
+        "role": role,
     }
 
-    assert client.post("/auth/register", headers=authorization(admin), json=payload).status_code == 403
+    assert (
+        client.post(
+            "/auth/register", headers=authorization(admin), json=payload
+        ).status_code
+        == 403
+    )
     forbidden = client.post(
-        "/auth/register", headers=authorization(super_admin),
+        "/auth/register",
+        headers=authorization(super_admin),
         json={**payload, "role": "SUPER_ADMIN"},
     )
     assert forbidden.status_code == 400
 
-    registered = client.post("/auth/register", headers=authorization(super_admin), json=payload)
+    registered = client.post(
+        "/auth/register", headers=authorization(super_admin), json=payload
+    )
     assert registered.status_code == 201, registered.text
     user = registered.json()["data"]
     assert user["role"] == role
 
-    approvers = client.get("/leaves/approvers", headers=authorization(employee_profile.user))
-    assert {"id": user["id"], "username": "New Approver", "role": role} in approvers.json()["data"]
+    approvers = client.get(
+        "/leaves/approvers", headers=authorization(employee_profile.user)
+    )
+    assert {
+        "id": user["id"],
+        "username": "New Approver",
+        "role": role,
+    } in approvers.json()["data"]
 
 
 def test_swagger_registration_exposes_role_and_success_response(client):
@@ -398,7 +543,9 @@ def test_swagger_registration_exposes_role_and_success_response(client):
     assert "201" in schema["paths"]["/auth/register"]["post"]["responses"]
 
 
-def test_leave_history_is_scoped_to_the_signed_in_employee(client, db_session, employee_profile):
+def test_leave_history_is_scoped_to_the_signed_in_employee(
+    client, db_session, employee_profile
+):
     colleague_user = create_user(db_session, "Colleague")
     colleague = Employee(
         full_name="Test Colleague",
@@ -414,17 +561,22 @@ def test_leave_history_is_scoped_to_the_signed_in_employee(client, db_session, e
 
     day = date(2026, 1, 5)
     for employee in (employee_profile, colleague):
-        db_session.add(Leave(
-            employee_id=employee.id,
-            leave_type_id=2,
-            start_date=day,
-            end_date=day,
-            leave_days=1,
-            status="PENDING",
-        ))
+        db_session.add(
+            Leave(
+                employee_id=employee.id,
+                leave_type_id=2,
+                start_date=day,
+                end_date=day,
+                leave_days=1,
+                status="PENDING",
+            )
+        )
     db_session.commit()
 
-    for employee, other_employee in ((employee_profile, colleague), (colleague, employee_profile)):
+    for employee, other_employee in (
+        (employee_profile, colleague),
+        (colleague, employee_profile),
+    ):
         auth = authorization(employee.user)
         for status in ("ALL", "PENDING"):
             response = client.get(
@@ -433,8 +585,12 @@ def test_leave_history_is_scoped_to_the_signed_in_employee(client, db_session, e
                 params={"status": status, "employee_id": other_employee.id},
             )
             assert response.status_code == 200, response.text
-            assert [leave["employee_id"] for leave in response.json()["data"]] == [employee.id]
+            assert [leave["employee_id"] for leave in response.json()["data"]] == [
+                employee.id
+            ]
         my_leaves = client.get("/leaves/my-leaves", headers=auth)
         assert my_leaves.status_code == 200, my_leaves.text
-        assert [leave["employee_id"] for leave in my_leaves.json()["data"]] == [employee.id]
+        assert [leave["employee_id"] for leave in my_leaves.json()["data"]] == [
+            employee.id
+        ]
         assert client.get("/leaves/", headers=auth).status_code == 403

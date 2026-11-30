@@ -1,8 +1,10 @@
-from fastapi import Depends, HTTPException, status
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from typing import Annotated
+
+from fastapi import Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError
 from sqlalchemy.orm import Session
+
 from app.databased import get_db
 from app.models import User
 from app.utils.security import decode_access_token
@@ -33,17 +35,14 @@ def _decode_user_from_token(token: str | None, db: Session) -> User | None:
 
 
 def get_current_user(
-    credentials: Annotated[
-        HTTPAuthorizationCredentials | None,
-        Depends(security)
-    ],
-    db: Annotated[Session, Depends(get_db)]
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(security)],
+    db: Annotated[Session, Depends(get_db)],
 ) -> User:
 
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Invalid or expired authentication token",
-        headers={"WWW-Authenticate": "Bearer"}
+        headers={"WWW-Authenticate": "Bearer"},
     )
 
     token = credentials.credentials if credentials else None
@@ -57,11 +56,8 @@ def get_current_user(
 
 
 def get_current_user_optional(
-    credentials: Annotated[
-        HTTPAuthorizationCredentials | None,
-        Depends(security)
-    ],
-    db: Annotated[Session, Depends(get_db)]
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(security)],
+    db: Annotated[Session, Depends(get_db)],
 ) -> User | None:
 
     token = credentials.credentials if credentials else None

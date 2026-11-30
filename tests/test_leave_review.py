@@ -1,8 +1,8 @@
 from datetime import date, datetime
 
+import pytest
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
-import pytest
 
 from app.databased import Base
 from app.models import Department, Employee, Leave, User

@@ -11,7 +11,6 @@ from app.schemas.employee_promotion import PromotionCreate, PromotionResponse
 from app.services import employee_promotion_service
 from app.utils.response import success_response
 
-
 router = APIRouter()
 EmployeeId = Annotated[int, Path(gt=0)]
 
@@ -24,7 +23,9 @@ def promote_employee(
     admin: Annotated[User, Depends(get_current_admin)],
 ):
     """Apply a promotion immediately and record the previous position and salary."""
-    promotion = employee_promotion_service.promote_employee(employee_id, data, admin.id, db)
+    promotion = employee_promotion_service.promote_employee(
+        employee_id, data, admin.id, db
+    )
     return success_response(
         message="Employee promoted successfully",
         data=PromotionResponse.model_validate(promotion).model_dump(mode="json"),
@@ -43,9 +44,13 @@ def get_promotion_history(
     """List an employee's promotions, most recent first."""
     role = current_user.role.upper()
     if role not in {"ADMIN", "SUPER_ADMIN"} and (
-        role != "EMPLOYEE" or current_user.employee is None or current_user.employee.id != employee_id
+        role != "EMPLOYEE"
+        or current_user.employee is None
+        or current_user.employee.id != employee_id
     ):
-        raise HTTPException(403, "You are not authorized to view this promotion history")
+        raise HTTPException(
+            403, "You are not authorized to view this promotion history"
+        )
 
     promotions, has_next_page = employee_promotion_service.get_promotion_history(
         employee_id, db, page=page, page_size=page_size

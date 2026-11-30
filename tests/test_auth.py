@@ -1,9 +1,11 @@
 from datetime import date, datetime
 from decimal import Decimal
+
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
+
 from app.databased import Base, get_db
 from app.main import app
 from app.models.attendance import Attendance
@@ -87,44 +89,48 @@ def test_register_and_login_with_email():
 
 
 def test_admin_can_login_with_email_or_username():
-        engine = create_engine(
-            "sqlite://",
-            connect_args={"check_same_thread": False},
-            poolclass=StaticPool,
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+    test_session = sessionmaker(bind=engine)
+    with test_session() as session:
+        admin = User(
+            username="login-admin",
+            email="login-admin@example.com",
+            hashed_password=hash_password("valid-test-password"),
+            role="ADMIN",
         )
-        Base.metadata.create_all(engine)
-        test_session = sessionmaker(bind=engine)
+        session.add(admin)
+        session.commit()
+
+    def override_get_db():
         with test_session() as session:
-            admin = User(
-                username="login-admin",
-                email="login-admin@example.com",
-                hashed_password=hash_password("valid-test-password"),
-                role="ADMIN",
-            )
-            session.add(admin)
-            session.commit()
+            yield session
 
-        def override_get_db():
-            with test_session() as session:
-                yield session
+    app.dependency_overrides[get_db] = override_get_db
+    try:
+        with TestClient(app) as client:
+            for identifier in (
+                "login-admin@example.com",
+                "LOGIN-ADMIN@EXAMPLE.COM",
+                "login-admin",
+            ):
+                response = client.post(
+                    "/auth/login",
+                    json={
+                        "email": identifier,
+                        "password": "valid-test-password",
+                    },
+                )
+                assert response.status_code == 200
+                assert response.json()["data"]["token_type"] == "bearer"
 
-        app.dependency_overrides[get_db] = override_get_db
-        try:
-            with TestClient(app) as client:
-                for identifier in ("login-admin@example.com", "LOGIN-ADMIN@EXAMPLE.COM", "login-admin"):
-                    response = client.post(
-                        "/auth/login",
-                        json={
-                            "email": identifier,
-                            "password": "valid-test-password",
-                        },
-                    )
-                    assert response.status_code == 200
-                    assert response.json()["data"]["token_type"] == "bearer"
-
-        finally:
-            app.dependency_overrides.clear()
-            engine.dispose()
+    finally:
+        app.dependency_overrides.clear()
+        engine.dispose()
 
 
 def test_delete_employee_removes_related_attendance():
@@ -177,7 +183,9 @@ def test_delete_employee_removes_related_attendance():
 
         assert response == {"message": "This Employee Deleted Successfully"}
         assert db.query(Employee).filter(Employee.id == employee.id).first() is None
-        assert db.query(Attendance).filter(Attendance.id == attendance.id).first() is None
+        assert (
+            db.query(Attendance).filter(Attendance.id == attendance.id).first() is None
+        )
 
     engine.dispose()
 
@@ -223,8 +231,16 @@ def test_admin_cannot_assign_admin_role_during_registration():
                     headers={"Authorization": f"Bearer {token}"},
                 )
                 assert response.status_code == 403
-                assert response.json()["message"] == "Only a Super Admin can register a user with this role"
-                assert db.query(User).filter_by(email="should-not-be-created@example.com").first() is None
+                assert (
+                    response.json()["message"]
+                    == "Only a Super Admin can register a user with this role"
+                )
+                assert (
+                    db.query(User)
+                    .filter_by(email="should-not-be-created@example.com")
+                    .first()
+                    is None
+                )
         finally:
             app.dependency_overrides.clear()
 
