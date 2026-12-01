@@ -13,6 +13,12 @@ from app.services.holiday_service import (
     get_holiday_by_id,
     update_holiday,
 )
+from app.utils.security import create_access_token
+
+
+def _authorization_header(user: User) -> dict[str, str]:
+    token = create_access_token({"sub": str(user.id)})
+    return {"Authorization": f"Bearer {token}"}
 
 
 def test_create_holiday_succeeds_for_new_date(db_session):
@@ -26,7 +32,7 @@ def test_create_holiday_succeeds_for_new_date(db_session):
     assert response.holiday_date == holiday_date
 
 
-def test_create_holiday_notifies_active_employees_only(db_session):
+def test_create_holiday_notifies_all_active_users(client, db_session):
     employees = [
         User(
             username=f"employee-{index}",
@@ -49,24 +55,57 @@ def test_create_holiday_notifies_active_employees_only(db_session):
         hashed_password="test-hash",
         role="ADMIN",
     )
-    db_session.add_all([*employees, inactive_employee, admin])
+    hr_user = User(
+        username="holiday-hr",
+        email="holiday-hr@example.com",
+        hashed_password="test-hash",
+        role="HR",
+    )
+    super_admin = User(
+        username="holiday-super-admin",
+        email="holiday-super-admin@example.com",
+        hashed_password="test-hash",
+        role="SUPER_ADMIN",
+    )
+    active_users = [*employees, admin, hr_user, super_admin]
+    db_session.add_all([*active_users, inactive_employee])
     db_session.commit()
 
-    create_holiday(
-        HolidayCreate(
-            holiday_name="Founders Day",
-            holiday_date=date(2027, 8, 15),
-        ),
-        db_session,
+    response = client.post(
+        "/holidays/",
+        headers=_authorization_header(admin),
+        json={
+            "holiday_name": "Founders Day",
+            "holiday_date": "2027-08-15",
+        },
     )
 
+    assert response.status_code == 201
     notifications = db_session.query(Notification).all()
     assert {notification.user_id for notification in notifications} == {
-        employee.id for employee in employees
+        user.id for user in active_users
     }
     assert all(
-        notification.notification_type == "HOLIDAY" for notification in notifications
+        notification.notification_type == "HOLIDAY"
+        and notification.message == "Founders Day is scheduled for 2027-08-15."
+        and notification.is_read is False
+        for notification in notifications
     )
+
+    for user in active_users:
+        inbox_response = client.get(
+            "/notifications/",
+            headers=_authorization_header(user),
+        )
+        assert inbox_response.status_code == 200
+        inbox = inbox_response.json()["data"]
+        assert len(inbox) == 1
+        assert inbox[0]["notification_type"] == "HOLIDAY"
+        assert inbox[0]["message"] == "Founders Day is scheduled for 2027-08-15."
+
+    assert inactive_employee.id not in {
+        notification.user_id for notification in notifications
+    }
 
 
 def test_holiday_name_rejects_numbers():

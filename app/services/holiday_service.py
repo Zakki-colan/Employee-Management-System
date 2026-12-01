@@ -1,7 +1,6 @@
 from datetime import date
 
 from fastapi import HTTPException
-from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.models.holiday import Holiday
@@ -22,13 +21,7 @@ def create_holiday(data: HolidayCreate, db: Session):
         holiday_name=data.holiday_name.strip(), holiday_date=data.holiday_date
     )
 
-    employee_user_ids = (
-        db.query(User.id)
-        .filter(
-            User.is_active.is_(True), func.upper(func.trim(User.role)) == "EMPLOYEE"
-        )
-        .all()
-    )
+    active_user_ids = db.query(User.id).filter(User.is_active.is_(True)).all()
     notification_message = (
         f"{holiday.holiday_name} is scheduled for {holiday.holiday_date}."
     )
@@ -41,7 +34,7 @@ def create_holiday(data: HolidayCreate, db: Session):
             notification_type="HOLIDAY",
             is_read=False,
         )
-        for (user_id,) in employee_user_ids
+        for (user_id,) in active_user_ids
     )
 
     try:

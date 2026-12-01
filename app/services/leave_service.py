@@ -281,6 +281,48 @@ def lock_leave_for_balance_change(leave_id: int, db: Session) -> Leave:
     return leave
 
 
+def _approve_leave(leave: Leave, db: Session) -> None:
+    leave_type = leave_type_for_balance(leave.leave_type)
+    if leave_type not in DEFAULT_LEAVE_DAYS:
+        raise HTTPException(
+            status_code=400,
+            detail="Unsupported leave type",
+        )
+
+    balance = get_leave_balance(
+        leave.employee_id,
+        leave_type,
+        leave.start_date.year,
+        db,
+    )
+    leave_days = leave.leave_days or calculate_leave_days(
+        leave.start_date,
+        leave.end_date,
+        db,
+    )
+    available_days = balance.total_days - balance.used_days
+    if leave_days > available_days:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Insufficient leave balance. Available days: {available_days}",
+        )
+
+    balance.used_days += leave_days
+    db.add(balance)
+    leave.leave_days = leave_days
+    leave.status = "ACCEPTED"
+
+
+def _reject_leave(leave: Leave, _db: Session) -> None:
+    leave.status = "REJECTED"
+
+
+_REVIEW_HANDLERS = {
+    "ACCEPTED": _approve_leave,
+    "REJECTED": _reject_leave,
+}
+
+
 def review_leave(
     leave_id: int, data: LeaveDecision, approver_user_id: int, db: Session
 ):
@@ -302,35 +344,11 @@ def review_leave(
             detail="You are not assigned to review this leave",
         )
     validate_leave_approver(approver_user_id, leave.employee.user_id, db)
-    if data.status == "ACCEPTED":
-        leave_type = leave_type_for_balance(leave.leave_type)
-        if leave_type not in DEFAULT_LEAVE_DAYS:
-            raise HTTPException(
-                status_code=400,
-                detail="Unsupported leave type",
-            )
-        balance = get_leave_balance(
-            leave.employee_id,
-            leave_type,
-            leave.start_date.year,
-            db,
-        )
-        leave_days = leave.leave_days or calculate_leave_days(
-            leave.start_date,
-            leave.end_date,
-            db,
-        )
 
-        available_days = balance.total_days - balance.used_days
-        if leave_days > available_days:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Insufficient leave balance. Available days: {available_days}",
-            )
-        balance.used_days += leave_days
-        db.add(balance)
-        leave.leave_days = leave_days
-    leave.status = data.status
+    handler = _REVIEW_HANDLERS.get(data.status)
+    if handler is None:
+        raise HTTPException(status_code=400, detail="Unsupported leave decision")
+    handler(leave, db)
     leave.approved_by = approver_user_id
 
     try:

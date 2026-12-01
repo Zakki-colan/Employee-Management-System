@@ -138,6 +138,63 @@ def test_checkout_in_same_second(client, employee_profile, monkeypatch):
 
 
 @pytest.mark.parametrize(
+    "role", ["SUPER_ADMIN", "ADMIN", "PROJECT_COORDINATOR", "MANAGER", "HR"]
+)
+def test_staff_roles_can_check_in_and_out_with_linked_employee_profile(
+    client, db_session, monkeypatch, role
+):
+    class ControlledClock(datetime):
+        current = datetime(2026, 1, 5, 9, 0, 0, 100_000, tzinfo=timezone.utc)
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.current.astimezone(tz)
+
+    user = create_user(db_session, f"Attendance{role}", role=role)
+    department = Department(name="Engineering")
+    db_session.add(department)
+    db_session.flush()
+    employee = Employee(
+        full_name=f"{role} User",
+        phone="9876543210",
+        hire_date=date(2026, 1, 1),
+        position="Junior",
+        salary=50000,
+        user_id=user.id,
+        department_id=department.id,
+    )
+    db_session.add(employee)
+    db_session.commit()
+    monkeypatch.setattr(attendance_service, "datetime", ControlledClock)
+    headers = authorization(user)
+
+    check_in = client.post("/attendance/check-in", headers=headers)
+    assert check_in.status_code == 201, check_in.text
+    assert check_in.json()["data"]["employee_id"] == employee.id
+
+    ControlledClock.current += timedelta(seconds=1)
+    check_out = client.post("/attendance/check-out", headers=headers)
+    assert check_out.status_code == 200, check_out.text
+    assert check_out.json()["data"]["employee_id"] == employee.id
+
+
+def test_attendance_reports_missing_employee_profile(client, db_session):
+    admin = create_user(db_session, "AdminWithoutEmployee", role="ADMIN")
+    db_session.commit()
+
+    response = client.post(
+        "/attendance/check-in",
+        headers=authorization(admin),
+    )
+
+    assert response.status_code == 404
+    assert response.json()["message"] == (
+        "Employee profile is not linked to this account. "
+        "Create or link an employee profile before using attendance."
+    )
+
+
+@pytest.mark.parametrize(
     "role", ["ADMIN", "SUPER_ADMIN", "MANAGER", "HR", "PROJECT_COORDINATOR"]
 )
 def test_leave_application_notifies_only_assigned_approver(

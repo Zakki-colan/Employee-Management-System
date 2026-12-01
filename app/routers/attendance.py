@@ -17,7 +17,13 @@ router = APIRouter()
 
 def get_employee_id(current_user: User) -> int:
     if not current_user.employee:
-        raise HTTPException(status_code=400, detail="Employee profile not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=(
+                "Employee profile is not linked to this account. "
+                "Create or link an employee profile before using attendance."
+            ),
+        )
     return current_user.employee.id
 
 

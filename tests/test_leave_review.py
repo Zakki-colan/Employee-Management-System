@@ -6,6 +6,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.databased import Base
 from app.models import Department, Employee, Leave, User
+from app.models.leave_balance import LeaveBalance
 from app.models.leave_type import LeaveType
 from app.schemas.leave import LeaveDecision
 from app.services.leave_service import review_leave
@@ -75,5 +76,18 @@ def test_super_admin_without_employee_can_review_leave(decision_status):
             assert reviewed_leave.status == decision_status
             assert reviewed_leave.approved_by == super_admin.id
             assert reviewed_leave.approver.id == super_admin.id
+
+            balance = (
+                db.query(LeaveBalance)
+                .filter_by(
+                    employee_id=employee.id, leave_type="Casual Leave", year=2026
+                )
+                .first()
+            )
+            if decision_status == "ACCEPTED":
+                assert balance is not None
+                assert balance.used_days == 2
+            else:
+                assert balance is None
     finally:
         engine.dispose()
