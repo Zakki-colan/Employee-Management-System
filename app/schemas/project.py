@@ -25,6 +25,21 @@ class ProjectUpdate(ProjectCreate):
     pass
 
 
+class ProjectStatusUpdate(BaseModel):
+    status: str
+
+    @model_validator(mode="after")
+    def validate_status(self):
+        allowed_statuses = {"PLANNED", "IN_PROGRESS", "COMPLETED", "ON_HOLD"}
+        normalized_status = self.status.upper()
+        if normalized_status not in allowed_statuses:
+            raise ValueError(
+                "Status must be PLANNED, IN_PROGRESS, COMPLETED, or ON_HOLD"
+            )
+        self.status = normalized_status
+        return self
+
+
 class ProjectAssignment(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

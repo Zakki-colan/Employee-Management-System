@@ -130,3 +130,48 @@ def test_admin_can_list_projects_without_employee_assignments(client, db_session
 
     assert response.status_code == 200, response.text
     assert response.json()["data"][0]["employees"] == []
+
+
+def test_assigned_employee_can_update_project_status(client, db_session):
+    admin = User(
+        username="project-status-admin",
+        email="project-status-admin@example.com",
+        hashed_password="test-hash",
+        role="ADMIN",
+    )
+    department = Department(name="Project Status Engineering")
+    db_session.add_all([admin, department])
+    db_session.flush()
+    employee = _create_employee(db_session, department, 5)
+    other_employee = _create_employee(db_session, department, 6)
+    project = Project(
+        project_name="Status Project",
+        start_date=date(2026, 1, 1),
+        deadline=date(2026, 12, 31),
+        created_by=admin.id,
+        employees=[employee],
+    )
+    db_session.add(project)
+    db_session.commit()
+
+    response = client.patch(
+        f"/projects/{project.id}/status",
+        headers=_authorization_header(employee.user),
+        json={"status": "in_progress"},
+    )
+    unauthorized_response = client.patch(
+        f"/projects/{project.id}/status",
+        headers=_authorization_header(other_employee.user),
+        json={"status": "COMPLETED"},
+    )
+    invalid_status_response = client.patch(
+        f"/projects/{project.id}/status",
+        headers=_authorization_header(employee.user),
+        json={"status": "UNKNOWN"},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["status"] == "IN_PROGRESS"
+    assert unauthorized_response.status_code == 403
+    assert invalid_status_response.status_code == 400
+    assert db_session.get(Project, project.id).status == "IN_PROGRESS"

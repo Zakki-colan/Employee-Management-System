@@ -9,6 +9,7 @@ from app.schemas.project import (
     ProjectAssignment,
     ProjectCreate,
     ProjectResponse,
+    ProjectStatusUpdate,
     ProjectUpdate,
 )
 from app.services import project_service
@@ -98,6 +99,33 @@ def assign_project_employees(
 
     return success_response(
         message="Project employees assigned successfully",
+        data=project_data,
+        status_code=status.HTTP_200_OK,
+    )
+
+
+@router.patch("/{project_id}/status")
+def update_project_status(
+    project_id: int,
+    data: ProjectStatusUpdate,
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
+):
+    if current_user.employee is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Employee profile is not linked to this account",
+        )
+
+    project = project_service.update_project_status(
+        project_id,
+        data.status,
+        current_user.employee.id,
+        db,
+    )
+    project_data = ProjectResponse.model_validate(project).model_dump(mode="json")
+    return success_response(
+        message="Project status updated successfully",
         data=project_data,
         status_code=status.HTTP_200_OK,
     )

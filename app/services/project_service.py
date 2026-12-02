@@ -96,6 +96,30 @@ def update_project(project_id: int, data:ProjectUpdate, db: sqlalchemy.orm.Sessi
         raise
     return project
 
+
+def update_project_status(
+    project_id: int,
+    status: str,
+    employee_id: int,
+    db: sqlalchemy.orm.Session,
+):
+    project = get_project_by_id(project_id, db)
+    if all(employee.id != employee_id for employee in project.employees):
+        raise HTTPException(
+            status_code=403,
+            detail="You can only update the status of projects assigned to you",
+        )
+
+    project.status = status
+    try:
+        db.commit()
+        db.refresh(project)
+    except Exception:
+        db.rollback()
+        raise
+    return project
+
+
 def delete_project(project_id: int, db:sqlalchemy.orm.Session):
     
     project = get_project_by_id(project_id, db)
