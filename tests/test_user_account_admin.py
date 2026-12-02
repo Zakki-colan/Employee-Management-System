@@ -84,3 +84,11 @@ def test_only_admin_roles_can_register_users(client, db_session):
             )
         ).delete(synchronize_session=False)
         db_session.commit()
+
+
+def test_password_reset_endpoints_are_not_exposed(client):
+    paths = client.get("/openapi.json").json()["paths"]
+
+    assert "/auth/admin/temporary-password" not in paths
+    assert "/auth/change-password" not in paths
+    assert "/auth/login" in paths

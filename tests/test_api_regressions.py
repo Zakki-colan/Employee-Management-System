@@ -2,7 +2,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
-from app.models import Attendance, Department, Employee, Leave, User
+from app.models import Attendance, Department, Employee, Leave, Project, User
 from app.models.leave_balance import LeaveBalance
 from app.services import attendance_service
 from app.utils.security import create_access_token, hash_password
@@ -92,6 +92,54 @@ def test_delete_employee_with_leave_balance(client, db_session, employee_profile
         assert db_session.query(model).filter_by(employee_id=employee_id).count() == 0
     assert db_session.get(Employee, other_id) is not None
     assert db_session.query(LeaveBalance).filter_by(employee_id=other_id).count() == 1
+
+
+def test_same_task_can_be_assigned_to_different_employees(
+    client, db_session, employee_profile
+):
+    admin = create_user(db_session, "Admin", role="ADMIN")
+    teammate_user = create_user(db_session, "Teammate")
+    teammate = Employee(
+        full_name="Test Teammate",
+        phone="9876543211",
+        hire_date=employee_profile.hire_date,
+        position="Junior",
+        salary=50000,
+        user_id=teammate_user.id,
+        department_id=employee_profile.department_id,
+    )
+    project = Project(
+        project_name="Login API",
+        start_date=date(2026, 1, 1),
+        deadline=date(2026, 12, 31),
+        created_by=admin.id,
+    )
+    db_session.add_all([teammate, project])
+    db_session.commit()
+
+    payload = {
+        "task_name": "Develop Employee Login API",
+        "description": "Create a secure login API using JWT authentication.",
+        "project_id": project.id,
+        "due_date": "2026-12-15",
+        "priority": "HIGH",
+    }
+    headers = authorization(admin)
+    first = client.post(
+        "/tasks/", headers=headers, json={**payload, "assigned_to": employee_profile.id}
+    )
+    second = client.post(
+        "/tasks/", headers=headers, json={**payload, "assigned_to": teammate.id}
+    )
+
+    assert first.status_code == 201, first.text
+    assert second.status_code == 201, second.text
+    first_task = first.json()["data"]
+    second_task = second.json()["data"]
+    assert first_task["id"] != second_task["id"]
+    assert first_task["task_name"] == second_task["task_name"] == payload["task_name"]
+    assert first_task["assigned_to"] == employee_profile.id
+    assert second_task["assigned_to"] == teammate.id
 
 
 def test_refresh_token_rotation_and_logout(client, db_session):

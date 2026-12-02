@@ -1,11 +1,10 @@
 from fastapi import HTTPException
-from sqlalchemy.orm import Session
-
+import sqlalchemy.orm
 from app.models.employee import Employee
 from app.models.project import Project
 from app.schemas.project import ProjectAssignment, ProjectCreate, ProjectUpdate
 
-def create_project(data: ProjectCreate, admin_id: int, db: Session):
+def create_project(data: ProjectCreate, admin_id: int, db: sqlalchemy.orm.Session):
     
     project = Project(
         project_name=data.project_name,
@@ -24,12 +23,20 @@ def create_project(data: ProjectCreate, admin_id: int, db: Session):
         raise
     return project
 
-def get_all_project(db: Session):
+def get_all_project(db: sqlalchemy.orm.Session):
     projects = db.query(Project).all()
     
     return projects
 
-def get_project_by_id(project_id:int, db: Session):
+def get_my_projects(employee_id: int, db: sqlalchemy.orm.Session):
+    return (
+        db.query(Project)
+        .filter(Project.employees.any(Employee.id == employee_id))
+        .order_by(Project.id)
+        .all()
+    )
+
+def get_project_by_id(project_id:int, db: sqlalchemy.orm.Session):
     
     project = db.query(Project).filter(
         Project.id == project_id
@@ -44,7 +51,7 @@ def get_project_by_id(project_id:int, db: Session):
 def assign_project_employees(
     project_id: int,
     data: ProjectAssignment,
-    db: Session,
+    db: sqlalchemy.orm.Session,
 ):
     project = get_project_by_id(project_id, db)
     employees_by_id = {
@@ -72,7 +79,7 @@ def assign_project_employees(
     return project
 
 
-def update_project(project_id: int, data:ProjectUpdate, db: Session):
+def update_project(project_id: int, data:ProjectUpdate, db: sqlalchemy.orm.Session):
     project = get_project_by_id(project_id, db)
     
     project.project_name = data.project_name
@@ -89,7 +96,7 @@ def update_project(project_id: int, data:ProjectUpdate, db: Session):
         raise
     return project
 
-def delete_project(project_id: int, db:Session):
+def delete_project(project_id: int, db:sqlalchemy.orm.Session):
     
     project = get_project_by_id(project_id, db)
     

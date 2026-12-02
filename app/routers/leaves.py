@@ -5,7 +5,10 @@ from sqlalchemy.orm import Session
 
 from app.databased import get_db
 from app.dependencies.auth import get_current_user, get_current_user_optional
-from app.dependencies.permissions import get_current_admin
+from app.dependencies.permissions import (
+    get_current_admin,
+    get_current_leave_reviewer,
+)
 from app.models.leave import Leave
 from app.models.user import User
 from app.schemas.leave import (
@@ -194,7 +197,7 @@ def review_leave(
     leave_id: int,
     data: LeaveDecision,
     db: Annotated[Session, Depends(get_db)],
-    current_user: Annotated[User, Depends(get_current_user)],
+    current_user: Annotated[User, Depends(get_current_leave_reviewer)],
 ):
     leave = leave_service.review_leave(leave_id, data, current_user.id, db)
     return success_response(

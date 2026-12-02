@@ -1,8 +1,9 @@
 from typing import Annotated
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from app.databased import get_db
 from app.dependencies.permissions import get_current_admin
+from app.dependencies.auth import get_current_user
 from app.models.user import User
 from app.schemas.project import (
     ProjectAssignment,
@@ -40,15 +41,50 @@ def get_all_projects(db:Annotated[Session, Depends(get_db)],
         data=project_data,
         status_code=status.HTTP_200_OK,
     )
-    
+
+@router.get("/my")
+def get_my_projects(
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
+):
+    if current_user.employee is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Employee profile is not linked to this account",
+        )
+
+    projects = project_service.get_my_projects(current_user.employee.id, db)
+    data = [
+        ProjectResponse.model_validate(project).model_dump(mode="json")
+        for project in projects
+    ]
+
+    return success_response(
+        message="My projects retrieved successfully",
+        data=data,
+        status_code=status.HTTP_200_OK,
+    )
+
 @router.get("/{project_id}")
-def get_project_by_id(project_id:int, db: Annotated[Session, Depends(get_db)], Admin:Annotated[User, Depends(get_current_admin)],):
+def get_project_by_id(
+    project_id: int,
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
+):
     project = project_service.get_project_by_id(project_id, db)
+    role = current_user.role.strip().upper()
+    if role not in {"ADMIN", "SUPER_ADMIN"}:
+        if current_user.employee is None or all(
+            employee.id != current_user.employee.id for employee in project.employees
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You are not authorized to view this project",
+            )
     
     project_data = ProjectResponse.model_validate(project).model_dump(mode="json")
     
     return success_response(message="You'r Project retrieved Successfully!", data= project_data, status_code=status.HTTP_200_OK,)
-
 
 @router.put("/{project_id}/employees")
 def assign_project_employees(

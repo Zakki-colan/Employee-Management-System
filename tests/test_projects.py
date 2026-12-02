@@ -69,6 +69,23 @@ def test_admin_can_assign_and_unassign_project_employees(client, db_session):
         {"id": second_employee.id, "full_name": second_employee.full_name},
     ]
 
+    project_detail = client.get(
+        f"/projects/{project.id}",
+        headers=headers,
+    )
+    project_list = client.get("/projects/", headers=headers)
+    expected_employees = [
+        {"id": first_employee.id, "full_name": first_employee.full_name},
+        {"id": second_employee.id, "full_name": second_employee.full_name},
+    ]
+    assert project_detail.status_code == 200, project_detail.text
+    assert project_detail.json()["data"]["employees"] == expected_employees
+    assert project_list.status_code == 200, project_list.text
+    listed_project = next(
+        item for item in project_list.json()["data"] if item["id"] == project.id
+    )
+    assert listed_project["employees"] == expected_employees
+
     invalid_assignment = client.put(
         f"/projects/{project.id}/employees",
         headers=headers,
@@ -88,3 +105,28 @@ def test_admin_can_assign_and_unassign_project_employees(client, db_session):
     )
     assert unassigned.status_code == 200
     assert unassigned.json()["data"]["employees"] == []
+
+
+def test_admin_can_list_projects_without_employee_assignments(client, db_session):
+    admin = User(
+        username="project-list-admin",
+        email="project-list-admin@example.com",
+        hashed_password="test-hash",
+        role="ADMIN",
+    )
+    db_session.add(admin)
+    db_session.flush()
+    project = Project(
+        project_name="Employee Portal",
+        description="Build the employee portal",
+        start_date=date(2026, 1, 1),
+        deadline=date(2026, 12, 31),
+        created_by=admin.id,
+    )
+    db_session.add(project)
+    db_session.commit()
+
+    response = client.get("/projects/", headers=_authorization_header(admin))
+
+    assert response.status_code == 200, response.text
+    assert response.json()["data"][0]["employees"] == []

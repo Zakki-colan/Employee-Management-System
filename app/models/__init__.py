@@ -11,3 +11,4 @@ from app.models.leave_type import LeaveType
 from app.models.employee_promotion import EmployeePromotion
 from app.models.notification import Notification
 from app.models.project import Project
+from app.models.task import Task
