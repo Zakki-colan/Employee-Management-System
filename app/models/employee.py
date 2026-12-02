@@ -32,3 +32,8 @@ class Employee(Base):
         back_populates="employee",
     )
     attendances = relationship("Attendance", back_populates="employee")
+    projects = relationship(
+        "Project",
+        secondary="project_employees",
+        back_populates="employees",
+    )
