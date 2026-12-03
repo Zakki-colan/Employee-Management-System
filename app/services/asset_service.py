@@ -1,0 +1,132 @@
+from datetime import datetime, timezone
+from fastapi import HTTPException
+from sqlalchemy.orm import Session
+from app.models.asset import Asset
+from app.models.employee import Employee
+from app.schemas.asset import AssetCreate,AssetUpdate
+
+def get_asset_by_id(asset_id: int, db: Session):
+    asset = db.query(Asset).filter(Asset.id == asset_id).first()
+    
+    if not asset:
+        raise HTTPException(status_code=404, detail="Asset Not Found")
+    
+    return asset
+
+def get_all_assets(db: Session):
+    return db.query(Asset).order_by(Asset.id).all()
+
+def get_my_asset(employee_id: int, db: Session):
+    return( db.query(Asset).filter(Asset.employee_id == employee_id).order_by(Asset.id).all())
+
+def create_asset(data: AssetCreate, db:Session):
+    existing_asset = ( db.query(Asset).filter(Asset.serial_number == data.serial_number).first())
+    
+    if existing_asset:
+        raise HTTPException(status_code=400, detail="Asste Serial Number is already Exists",)
+    
+    asset = Asset(
+        asset_name = data.asset_name,
+        asset_type = data.asset_type.value,
+        serial_number = data.serial_number,
+        purchase_date=data.purchase_date,
+        purchase_price=data.purchase_price,
+        description = data.description,
+        status = "AVAILABLE",
+    )
+    
+    try:
+        db.add(asset)
+        db.commit()
+        db.refresh(asset)
+    except Exception:
+        db.rollback()
+        raise
+    
+    return asset
+
+def update_asset(asset_id: int, data:AssetUpdate, db:Session):
+    asset = get_asset_by_id(asset_id, db)
+    
+    existing_asset = (db.query(Asset).filter(Asset.serial_number == data.serial_number, Asset.id != asset_id ).first())
+    
+    if existing_asset:
+        raise HTTPException( status_code=400, detail="Asset Serial Number is already exists")
+    
+    asset.asset_name = data.asset_name
+    asset.asset_type = data.asset_type.value
+    asset.serial_number = data.serial_number
+    asset.purchase_date = data.purchase_date
+    asset.purchase_price = data.purchase_price
+    asset.description = data.description
+    asset.asset_type = data.asset_type.value
+    
+    try:
+        db.commit()
+        db.refresh(asset)
+        
+    except Exception:
+        db.rollback()
+        raise
+    
+    return asset
+
+def assign_asset(asset_id: int, employee_id: int, db:Session):
+    asset = get_asset_by_id(asset_id, db)
+    
+    employee = db.query(Employee).filter(Employee.id == employee_id).first()
+    
+    if not employee:
+        raise HTTPException(status_code=404, detail="This Employee is not Found")
+    
+    if asset.status != "AVAILABLE" or asset.employee_id is not None:
+        raise HTTPException(status_code=400, detail="Assets is not available for the assignment")
+    
+    asset.employee_id = employee_id
+    asset.status = "ASSIGNED"
+    asset.assigned_at = datetime.now(timezone.utc)
+    asset.returned_at = None
+    
+    try:
+        db.commit()
+        db.refresh(asset)
+    except Exception:
+        db.rollback()
+        raise
+    return asset
+
+def returned_asset(asset_id: int, db: Session):
+    asset = get_asset_by_id(asset_id, db)
+    
+    if asset.status != "ASSIGNED" or asset.employee_id is None:
+        raise HTTPException(status_code=400, detail="This asset is not currently assigned to anyone!!")
+    
+    asset.employee_id = None
+    asset.status = "AVAILABLE"
+    asset.returned_at = datetime.now(timezone.utc)
+    
+    try:
+        db.commit()
+        db.refresh(asset)
+        
+    except Exception:
+        db.rollback()
+        raise
+    
+    return asset
+
+def delete_asste(asset_id: int, db:Session):
+    asset = get_asset_by_id(asset_id, db)
+    
+    if asset.employee_id is not None:
+        raise HTTPException(status_code=400, detail="Return The Assets Before deleting it",)
+    
+    try:
+        db.delete(asset)
+        db.commit()
+        
+    except Exception:
+        db.rollback()
+        raise
+    
+    return {"message": "Asset Deleted Successfully"}

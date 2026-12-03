@@ -25,6 +25,7 @@ from app.routers import (
     notifications,
     projects,
     tasks,
+    assets,
 )
 from app.utils.response import error_response
 
@@ -146,6 +147,8 @@ app.include_router(departments.router, prefix="/departments", tags=["Department"
 app.include_router(attendance.router, prefix="/attendance", tags=["Attendance"])
 
 app.include_router( employee_promotion.router, prefix="/employees", tags=["Promotions"],)
+
+app.include_router(assets.router, prefix="/assets", tags=["Assets"],)
 
 app.include_router( projects.router, prefix="/projects", tags=["Projects"],)
 

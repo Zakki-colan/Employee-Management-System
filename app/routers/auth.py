@@ -4,13 +4,14 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
 from app.databased import get_db
-from app.dependencies.permissions import get_current_admin
+from app.dependencies.permissions import get_current_admin, get_current_super_admin
 from app.models.user import User
 from app.schemas.auth import (
     LogoutRequest,
     RefreshTokenRequest,
     UserLogin,
     UserRegister,
+    UserRoleUpdate,
     UserResponse,
 )
 from app.services.auth_service import (
@@ -18,6 +19,7 @@ from app.services.auth_service import (
     logout_user,
     refresh_access_token,
     register_user,
+    update_user_role as change_user_role,
 )
 from app.utils.response import success_response
 
@@ -34,6 +36,21 @@ def register(
     return success_response(
         message="User registered successfully",
         status_code=status.HTTP_201_CREATED,
+        data=UserResponse.model_validate(user).model_dump(mode="json"),
+    )
+
+
+@router.patch("/users/{user_id}/role")
+def update_user_role_endpoint(
+    user_id: int,
+    data: UserRoleUpdate,
+    db: Annotated[Session, Depends(get_db)],
+    super_admin: Annotated[User, Depends(get_current_super_admin)],
+):
+    user = change_user_role(user_id, data.role, db, super_admin)
+    return success_response(
+        message="User role updated successfully",
+        status_code=status.HTTP_200_OK,
         data=UserResponse.model_validate(user).model_dump(mode="json"),
     )
 

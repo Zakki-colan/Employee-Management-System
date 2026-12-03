@@ -1,6 +1,5 @@
 from fastapi import HTTPException
 from sqlalchemy.orm import Session, joinedload
-
 from app.models.department import Department
 from app.models.employee import Employee
 from app.models.leave_balance import LeaveBalance
