@@ -98,7 +98,7 @@ def upload_document(
 @router.get("/employees/{employee_id}/documents")
 def get_documents(
     request: Request,
-    employee_id: int,
+    employee_id: int ,
     db: Annotated[Session, Depends(get_db)],
     current_user: Annotated[User, Depends(get_current_user)],
 ):

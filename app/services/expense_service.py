@@ -1,0 +1,147 @@
+from datetime import datetime, timezone
+from fastapi import HTTPException
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+from app.models.employee import Employee
+from app.models.expense import Expense
+from app.models.user import User
+from app.schemas.expense import ExpenseCreate, ExpenseDecision
+
+EXPENSE_APPROVER_ROLES = {
+    "ADMIN",
+    "SUPER_ADMIN",
+    "MANAGER",
+    "HR",
+    "PROJECT_COORDINATOR",
+}
+
+def get_available_approvers(requester_id: int, db: Session):
+    
+    return db.query(User).filter(
+            User.id != requester_id,
+            User.is_active.is_(True),
+            func.upper(func.trim(User.role)).in_(EXPENSE_APPROVER_ROLES),
+        ).order_by(User.username, User.id).all()
+
+def validate_approver(approver_id: int, requester_id: int, db:Session):
+    
+    approver = db.get(User, approver_id)
+    
+    if approver is None:
+        raise HTTPException(status_code=404, detail="Approver Not Found")
+    
+    if approver.id == requester_id:
+        raise HTTPException(status_code=400, detail="You cannot approve your own expense")
+    
+    if not approver.is_active:
+        raise HTTPException(status_code=400, detail="Selected approver account is inactive")
+    
+    if approver.role.strip().upper not in EXPENSE_APPROVER_ROLES:
+        raise HTTPException(status_code=400, detail="Selected user is not an authorized expense approver")
+    
+    def create_expense(employee_id: int, user_id: int, data: ExpenseCreate, db: Session):
+        
+        employee = db.query(Employee).filter(Employee.id == employee_id).first()
+        
+        if employee is None:
+            raise HTTPException(status_code=404, detail="Employee not found")
+        
+        validate_approver(data.assigned_to_user_id, user_id, db)
+        
+        expense = Expense(
+            employee_id = employee_id,
+            category = data.category.value,
+            amount = data.amount,
+            currency = "IND",
+            expense_date = data.expense_date,
+            description = data.expense_date,
+            receipt_url = str(data.receipt_url) if data.receipt_url else None,
+            status = "PENDING",
+            assigned_to_user_id = data.assigned_to_user_id,
+        )
+        
+        db.add(expense)
+        db.commit()
+        db.refresh(expense)
+        
+        return expense
+
+def get_employee_expenses(employee_id: int, db: Session):
+    return(db.query(Expense).filter(Expense.employee_id == employee_id).order_by(Expense.created_at.desc(), Expense.id.desc()).all())
+
+def get_all_expenses(db:Session):
+    return (
+        db.query(Expense).order_by(Expense.created_at.desc()).all() )
+    
+def get_expense_by_id(expense_id: int, db: Session):
+    expense = db.query(Expense).filter(Expense.id == expense_id).first()
+    
+    if expense is None:
+        raise HTTPException(status_code=404, detail= "Expense Not Found")
+    
+    return expense
+
+def review_expense( expense_id: int, data: ExpenseDecision, reviewer_id: int, db: Session):
+    expense =(
+        db.query(Expense).filter(Expense.id == expense_id).with_for_update().first())
+    
+    if expense is None:
+        raise HTTPException(status_code=404, detail= "Expenses not Found")
+    
+    if expense.status != "PENDING":
+        raise HTTPException(status_code=400, detail="Expense has already been reviewed")
+    
+    if expense.assigned_to_user_id != reviewer_id:
+        raise HTTPException(status_code=403, detail="You are not assigned to review this expense")
+    
+    expense.status = data.status
+    expense.reviewed_by_user_id = reviewer_id
+    expense.reviewed_at = datetime.now(timezone.utc)
+    
+    if data.status == "REJECTED":
+        assert data.rejection_reason is not None
+        expense.rejection_reason = data.rejection_reason.strip()
+        
+        db.commit()
+        db.refresh(expense)
+        
+        return expense
+    
+def mark_expense_paid(expense_id: int, db: Session):
+    
+    expense = (db.query(Expense).filter(Expense.id == expense_id).with_for_update().first())
+    
+    if expense is None:
+        raise HTTPException(status_code=404, detail="Expense not Found")
+    
+    if expense.status != "APPROVED":
+        raise HTTPException(status_code=400, detail="Only approved expenses can be marked as paid")
+    
+    expense.status = "PAID"
+    expense.payed_at = datetime.now(timezone.utc)
+    
+    db.commit()
+    db.refresh(expense)
+    
+    return expense
+
+def delete_expense(expense_id: int, employee_id: int, db: Session):
+
+    expense = get_expense_by_id(expense_id, db)
+
+    if expense.employee_id != employee_id:
+        raise HTTPException(
+            status_code=403,
+            detail="You can only delete your own expenses"
+        )
+
+    if expense.status != "PENDING":
+        raise HTTPException(
+            status_code=400,
+            detail="Only pending expenses can be deleted"
+        )
+
+    db.delete(expense)
+    db.commit()
+
+    return True
