@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.databased import get_db
@@ -12,6 +12,7 @@ from app.schemas.department import (
     DepartmentPatch,
     DepartmentResponse,
     DepartmentUpdate,
+    DepartmentPaginatedResponse,
 )
 from app.services import department_service
 from app.utils.response import success_response
@@ -23,20 +24,23 @@ router = APIRouter()
 def get_all_departments(
     db: Annotated[Session, Depends(get_db)],
     current_user: Annotated[User | None, Depends(get_current_user_optional)] = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(15, ge=1, le=100),
 ):
-    departments = department_service.get_all_departments(db)
-
-    department_data = [
-        DepartmentResponse.model_validate(department).model_dump(mode="json")
-        for department in departments
-    ]
+    result = department_service.get_all_departments(
+        db=db,
+        page=page,
+        page_size=page_size,
+    )
+    department_data = DepartmentPaginatedResponse.model_validate(result).model_dump(
+        mode="json"
+    )
 
     return success_response(
         message="Departments retrieved successfully",
         data=department_data,
         status_code=status.HTTP_200_OK,
     )
-
 
 @router.get("/{department_id}")
 def get_department(

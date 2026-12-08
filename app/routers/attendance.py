@@ -1,14 +1,13 @@
 from datetime import date
 from typing import Annotated
-
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
-
 from app.databased import get_db
 from app.dependencies.auth import get_current_user
 from app.dependencies.permissions import get_current_admin
+from app.models.attendance import Attendance
 from app.models.user import User
-from app.schemas.attendance import AttendanceResponse
+from app.schemas.attendance import AttendanceResponse, AttendancePaginatedResponse
 from app.services import attendance_service
 from app.utils.response import success_response
 
@@ -105,18 +104,45 @@ def get_my_today_attendance(
     )
 
 
+
 @router.get("/")
 def get_all_attendance(
     db: Annotated[Session, Depends(get_db)],
     admin: Annotated[User, Depends(get_current_admin)],
+    employee_id: int | None = Query(None),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(10, ge=1, le=100),
 ):
-    attendances = attendance_service.get_all_attendance(db)
-    attendance_data = [
-        AttendanceResponse.model_validate(attendance).model_dump(mode="json")
-        for attendance in attendances
-    ]
+    attendances = attendance_service.get_all_attendance(
+        db=db,
+        employee_id=employee_id,
+        page=page,
+        page_size=page_size
+    )
+
+    attendance_query = db.query(Attendance)
+    if employee_id is not None:
+        attendance_query = attendance_query.filter(
+            Attendance.employee_id == employee_id
+        )
+    total = attendance_query.count()
+    total_pages = (total + page_size - 1) // page_size
+    attendance_data = AttendancePaginatedResponse.model_validate(
+        {
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+            "total_pages": total_pages,
+            "next_page": page + 1 if page < total_pages else None,
+            "previous_page": (
+                min(page - 1, total_pages) if page > 1 and total_pages else None
+            ),
+            "items": attendances,
+        }
+    ).model_dump(mode="json")
+
     return success_response(
-        message="All attendance records retrieved successfully",
+        message="Attendance records retrieved successfully",
         data=attendance_data,
         status_code=status.HTTP_200_OK,
     )

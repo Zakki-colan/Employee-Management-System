@@ -60,3 +60,12 @@ class LeaveResponse(BaseModel):
     assigned_to_user_id: int | None
     approved_by: int | None
     created_at: datetime | None = None
+
+class LeavePaginatedResponse(BaseModel):
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+    next_page: int | None
+    previous_page: int | None
+    items: list[LeaveResponse]

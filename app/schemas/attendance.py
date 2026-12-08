@@ -22,3 +22,12 @@ class AttendanceResponse(BaseModel):
     check_out: datetime | None
     status: str
     created_at: datetime | None = None
+    
+class AttendancePaginatedResponse(BaseModel):
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+    next_page: int | None
+    previous_page: int | None
+    items: list[AttendanceResponse]

@@ -133,7 +133,7 @@ def test_admin_can_login_with_email_or_username():
         engine.dispose()
 
 
-def test_delete_employee_removes_related_attendance():
+def test_deactivate_employee_preserves_related_attendance():
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
@@ -181,10 +181,20 @@ def test_delete_employee_removes_related_attendance():
 
         response = employee_service.delete_employee(employee.id, db)
 
-        assert response == {"message": "This Employee Deleted Successfully"}
-        assert db.query(Employee).filter(Employee.id == employee.id).first() is None
+        assert response == {
+            "employee_id": employee.id,
+            "is_active": False,
+        }
+        persisted_employee = (
+            db.query(Employee).filter(Employee.id == employee.id).first()
+        )
+        assert persisted_employee is not None
+        assert persisted_employee.is_active is False
         assert (
-            db.query(Attendance).filter(Attendance.id == attendance.id).first() is None
+            db.query(Attendance)
+            .filter(Attendance.id == attendance.id)
+            .first()
+            is not None
         )
 
     engine.dispose()

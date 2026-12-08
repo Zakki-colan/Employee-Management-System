@@ -1,16 +1,12 @@
 import logging
-
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.openapi.docs import (
-    get_swagger_ui_html,
-    get_swagger_ui_oauth2_redirect_html,
-)
+from fastapi.openapi.docs import ( get_swagger_ui_html, get_swagger_ui_oauth2_redirect_html,)
 from fastapi.responses import HTMLResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
-
-# Import all models so SQLAlchemy can resolve relationships when the app starts.
+from app.databased import engine
+from contextlib import asynccontextmanager
 from app import models  # noqa: F401
 from app.routers import (
     attendance,
@@ -26,8 +22,31 @@ from app.routers import (
     projects,
     tasks,
     assets,
+    expenses,
 )
 from app.utils.response import error_response
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    
+    print("Starting EMS Application...")
+
+    try:
+        with engine.connect() as connection:
+            print("Database connection successful!")
+
+    except Exception as e:
+        print(f"Database connection failed: {e}")
+        raise
+
+    yield
+
+    # SHUTDOWN
+    print("Shutting down EMS Application...")
+
+    engine.dispose()
+
+    print("Database connections closed!")
 
 logger = logging.getLogger(__name__)
 
@@ -157,6 +176,12 @@ app.include_router(tasks.router, prefix="/tasks", tags=["Tasks"],)
 app.include_router(leaves.router, prefix="/leaves", tags=["Leaves"])
 
 app.include_router(employee_document.router, prefix="/document", tags=["Documents"])
+
+app.include_router(
+    expenses.router,
+    prefix="/expenses",
+    tags=["Expenses"]
+)
 
 app.include_router(notifications.router, prefix="/notifications", tags=["Notification"])
 

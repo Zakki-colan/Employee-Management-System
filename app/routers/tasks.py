@@ -1,13 +1,14 @@
 from typing import Annotated
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
 from app.databased import get_db
 from app.dependencies.permissions import get_current_admin
 from app.dependencies.auth import get_current_user
 from app.models.user import User
-from app.schemas.task import (TaskCreate, TaskUpdate, TaskStatusUpdate, TaskResponse,)
+from app.schemas.task import (TaskCreate, TaskUpdate, TaskStatusUpdate, TaskResponse, TaskPaginatedResponse)
 from app.services import task_service
 from app.utils.response import success_response
+from app.models.task import Task
 
 router = APIRouter()
 
@@ -20,15 +21,35 @@ def create_task(data:TaskCreate, db: Annotated[Session,Depends(get_db)], admin: 
     return success_response(message="You'r Task Created Successfully", data=task_data, status_code=status.HTTP_201_CREATED)
 
 @router.get("/")
-def get_all_tasks(db:Annotated[Session, Depends(get_db)], admin: Annotated[User, Depends(get_current_admin)],):
+def get_all_tasks(db:Annotated[Session, Depends(get_db)], admin: Annotated[User, Depends(get_current_admin)], page: int = Query(1, ge=1), page_size: int = Query(15, ge=1, le=100)):
     
-    tasks = task_service.get_all_tasks(db)
-    task_data = [
-        TaskResponse.model_validate(task).model_dump(mode="json")
-        for task in tasks
-    ]
+    tasks = task_service.get_all_tasks(
+            db=db,
+            page=page,
+            page_size=page_size
+        )
+    total = db.query(Task).count()
+    total_pages = (total + page_size - 1) // page_size
+    task_data = TaskPaginatedResponse.model_validate(
+        {
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+            "total_pages": total_pages,
+            "next_page": page + 1 if page < total_pages else None,
+            "previous_page": (
+                min(page - 1, total_pages) if page > 1 and total_pages else None
+            ),
+            "items": tasks,
+        }
+    ).model_dump(mode="json")
     
-    return success_response(message=" Tasks Retrived Successfully", data= task_data, status_code=status.HTTP_200_OK)
+    return success_response(
+        message="Tasks retrieved successfully",
+        data=task_data,
+        status_code=status.HTTP_200_OK,
+    )
+
 
 @router.get("/my")
 def get_my_tasks(

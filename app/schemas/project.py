@@ -70,3 +70,12 @@ class ProjectResponse(BaseModel):
     status: str
     created_by: int
     employees: list[ProjectEmployeeResponse]
+
+class ProjectPaginatedResponse(BaseModel):
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+    next_page: int | None
+    previous_page: int | None
+    items: list[ProjectResponse]

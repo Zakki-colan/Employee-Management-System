@@ -23,55 +23,80 @@ def get_available_approvers(requester_id: int, db: Session):
             func.upper(func.trim(User.role)).in_(EXPENSE_APPROVER_ROLES),
         ).order_by(User.username, User.id).all()
 
-def validate_approver(approver_id: int, requester_id: int, db:Session):
-    
+def validate_approver(approver_id: int, requester_id: int, db: Session):
+
     approver = db.get(User, approver_id)
-    
+
     if approver is None:
-        raise HTTPException(status_code=404, detail="Approver Not Found")
-    
+        raise HTTPException(status_code=404, detail="Approver not found")
+
     if approver.id == requester_id:
         raise HTTPException(status_code=400, detail="You cannot approve your own expense")
-    
+
     if not approver.is_active:
         raise HTTPException(status_code=400, detail="Selected approver account is inactive")
-    
-    if approver.role.strip().upper not in EXPENSE_APPROVER_ROLES:
+
+    if approver.role.strip().upper() not in EXPENSE_APPROVER_ROLES:
         raise HTTPException(status_code=400, detail="Selected user is not an authorized expense approver")
-    
-    def create_expense(employee_id: int, user_id: int, data: ExpenseCreate, db: Session):
-        
-        employee = db.query(Employee).filter(Employee.id == employee_id).first()
-        
-        if employee is None:
-            raise HTTPException(status_code=404, detail="Employee not found")
-        
-        validate_approver(data.assigned_to_user_id, user_id, db)
-        
-        expense = Expense(
-            employee_id = employee_id,
-            category = data.category.value,
-            amount = data.amount,
-            currency = "IND",
-            expense_date = data.expense_date,
-            description = data.expense_date,
-            receipt_url = str(data.receipt_url) if data.receipt_url else None,
-            status = "PENDING",
-            assigned_to_user_id = data.assigned_to_user_id,
+
+
+def create_expense(employee_id: int, user_id: int, data: ExpenseCreate, db: Session):
+
+    employee = db.query(Employee).filter(
+        Employee.id == employee_id
+    ).first()
+
+    if employee is None:
+        raise HTTPException(status_code=404, detail="Employee not found")
+
+    validate_approver(data.assigned_to_user_id, user_id, db)
+
+    duplicate = db.query(Expense).filter(
+        Expense.employee_id == employee_id,
+        Expense.category == data.category.value,
+        Expense.amount == data.amount,
+        Expense.expense_date == data.expense_date,
+        Expense.description == data.description.strip(),
+    ).first()
+
+    if duplicate is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="An expense with the same employee, category, amount, date, and description already exists",
         )
-        
-        db.add(expense)
-        db.commit()
-        db.refresh(expense)
-        
-        return expense
+
+    expense = Expense(
+        employee_id=employee_id,
+        category=data.category.value,
+        amount=data.amount,
+        currency="INR",
+        expense_date=data.expense_date,
+        description=data.description.strip(),
+        receipt_url=str(data.receipt_url) if data.receipt_url else None,
+        status="PENDING",
+        assigned_to_user_id=data.assigned_to_user_id,
+    )
+
+    db.add(expense)
+    db.commit()
+    db.refresh(expense)
+
+    return expense
 
 def get_employee_expenses(employee_id: int, db: Session):
     return(db.query(Expense).filter(Expense.employee_id == employee_id).order_by(Expense.created_at.desc(), Expense.id.desc()).all())
 
-def get_all_expenses(db:Session):
-    return (
-        db.query(Expense).order_by(Expense.created_at.desc()).all() )
+def get_all_expenses(db:Session, page: int = 1, page_size: int = 15):
+    
+    expense = (
+            db.query(Expense)
+            .order_by(Expense.id)
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+            .all()
+        )
+    
+    return expense
     
 def get_expense_by_id(expense_id: int, db: Session):
     expense = db.query(Expense).filter(Expense.id == expense_id).first()
@@ -118,7 +143,7 @@ def mark_expense_paid(expense_id: int, db: Session):
         raise HTTPException(status_code=400, detail="Only approved expenses can be marked as paid")
     
     expense.status = "PAID"
-    expense.payed_at = datetime.now(timezone.utc)
+    expense.paid_at = datetime.now(timezone.utc)
     
     db.commit()
     db.refresh(expense)

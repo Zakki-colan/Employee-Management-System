@@ -2,7 +2,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
-from app.models import Attendance, Department, Employee, Leave, Project, User
+from app.models import Asset, Attendance, Department, Employee, Leave, Project, User
 from app.models.leave_balance import LeaveBalance
 from app.services import attendance_service
 from app.utils.security import create_access_token, hash_password
@@ -23,6 +23,35 @@ def create_user(db, username, role="EMPLOYEE", password_hash="unused"):
 def authorization(user):
     token = create_access_token({"sub": str(user.id)})
     return {"Authorization": f"Bearer {token}"}
+
+
+def test_asset_pagination(client, db_session):
+    admin = create_user(db_session, "AssetAdmin", role="ADMIN")
+    db_session.add(
+        Asset(
+            asset_name="Test Laptop",
+            asset_type="LAPTOP",
+            serial_number="LAP-001",
+            description="Regression test asset",
+            status="AVAILABLE",
+        )
+    )
+    db_session.commit()
+
+    response = client.get(
+        "/assets/?page=1&page_size=10",
+        headers=authorization(admin),
+    )
+
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["total"] == 1
+    assert data["page"] == 1
+    assert data["page_size"] == 10
+    assert data["total_pages"] == 1
+    assert data["next_page"] is None
+    assert data["previous_page"] is None
+    assert data["items"][0]["asset_name"] == "Test Laptop"
 
 
 @pytest.fixture
@@ -87,11 +116,40 @@ def test_delete_employee_with_leave_balance(client, db_session, employee_profile
     response = client.delete(f"/employees/{employee_id}", headers=authorization(admin))
 
     assert response.status_code == 200, response.text
-    assert db_session.get(Employee, employee_id) is None
+    assert response.json()["message"] == "Employee deactivated successfully"
+    assert response.json()["data"] == {
+        "employee_id": employee_id,
+        "is_active": False,
+    }
+    assert db_session.get(Employee, employee_id).is_active is False
     for model in (Attendance, Leave, LeaveBalance):
-        assert db_session.query(model).filter_by(employee_id=employee_id).count() == 0
+        assert db_session.query(model).filter_by(employee_id=employee_id).count() == 1
     assert db_session.get(Employee, other_id) is not None
     assert db_session.query(LeaveBalance).filter_by(employee_id=other_id).count() == 1
+    assert client.get("/employees/", headers=authorization(admin)).json()["data"][
+        "total"
+    ] == 1
+    assert client.get(
+        "/employees/inactive", headers=authorization(admin)
+    ).json()[0]["id"] == employee_id
+    assert (
+        client.get(f"/employees/{employee_id}", headers=authorization(admin)).status_code
+        == 404
+    )
+
+    response = client.patch(
+        f"/employees/{employee_id}/activate", headers=authorization(admin)
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["message"] == "Employee activated successfully"
+    assert response.json()["data"] == {
+        "employee_id": employee_id,
+        "is_active": True,
+    }
+    assert db_session.get(Employee, employee_id).is_active is True
+    assert client.get("/employees/", headers=authorization(admin)).json()["data"][
+        "total"
+    ] == 2
 
 
 def test_same_task_can_be_assigned_to_different_employees(

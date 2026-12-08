@@ -23,8 +23,14 @@ def create_project(data: ProjectCreate, admin_id: int, db: sqlalchemy.orm.Sessio
         raise
     return project
 
-def get_all_project(db: sqlalchemy.orm.Session):
-    projects = db.query(Project).all()
+def get_all_project(db: sqlalchemy.orm.Session, page: int = 1, page_size: int = 15):
+    projects = (
+        db.query(Project)
+        .order_by(Project.id)
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
     
     return projects
 

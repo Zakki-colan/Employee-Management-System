@@ -13,8 +13,33 @@ def get_asset_by_id(asset_id: int, db: Session):
     
     return asset
 
-def get_all_assets(db: Session):
-    return db.query(Asset).order_by(Asset.id).all()
+
+def get_all_assets(
+    db: Session,
+    page: int = 1,
+    page_size: int = 15
+):
+    asset_query = (
+        db.query(Asset)
+        .order_by(Asset.id)
+    )
+
+    total = asset_query.count()
+    total_pages = (total + page_size - 1) // page_size
+    assets = asset_query.offset((page - 1) * page_size).limit(page_size).all()
+
+    return {
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "total_pages": total_pages,
+        "next_page": page + 1 if page < total_pages else None,
+        "previous_page": (
+            min(page - 1, total_pages) if page > 1 and total_pages else None
+        ),
+        "items": assets,
+    }
+
 
 def get_my_asset(employee_id: int, db: Session):
     return( db.query(Asset).filter(Asset.employee_id == employee_id).order_by(Asset.id).all())
@@ -56,8 +81,8 @@ def update_asset(asset_id: int, data:AssetUpdate, db:Session):
     asset.asset_name = data.asset_name
     asset.asset_type = data.asset_type.value
     asset.serial_number = data.serial_number
-    asset.purchase_date = data.purchase_date
-    asset.purchase_price = data.purchase_price
+    # asset.purchase_date = data.purchase_date
+    # asset.purchase_price = data.purchase_price
     asset.description = data.description
     asset.asset_type = data.asset_type.value
     

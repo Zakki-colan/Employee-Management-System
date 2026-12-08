@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.databased import get_db
 from app.dependencies.auth import get_current_user
 from app.dependencies.permissions import get_current_admin
+from app.models.employee import Employee
 from app.models.user import User
 from app.schemas.employee import (
     EmployeeCreate,
@@ -43,6 +44,14 @@ def get_employees(
         data=employee_data,
         status_code=status.HTTP_200_OK,
     )
+
+
+@router.get("/inactive")
+def get_inactive_employees(
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_admin)],
+):
+    return db.query(Employee).filter(Employee.is_active.is_(False)).all()
 
 
 @router.get("/{employee_id}")
@@ -125,6 +134,20 @@ def update_employee(
     )
 
 
+@router.patch("/{employee_id}/activate")
+def activate_employee(
+    employee_id: int,
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_admin)],
+):
+    result = employee_service.activate_employee(employee_id, db)
+    return success_response(
+        message="Employee activated successfully",
+        data=result,
+        status_code=status.HTTP_200_OK,
+    )
+
+
 @router.patch("/me")
 def update_my_profile(
     data: EmployeeSelfUpdate,
@@ -180,10 +203,10 @@ def delete_employee(
     db: Annotated[Session, Depends(get_db)],
     admin: Annotated[User, Depends(get_current_admin)],
 ):
-    employee_service.delete_employee(employee_id, db)
+    result = employee_service.delete_employee(employee_id, db)
 
     return success_response(
-        message="Employee deleted successfully",
-        data={},
+        message="Employee deactivated successfully",
+        data=result,
         status_code=status.HTTP_200_OK,
     )

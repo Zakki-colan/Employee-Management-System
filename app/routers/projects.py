@@ -1,8 +1,9 @@
 from typing import Annotated
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
 from app.databased import get_db
 from app.dependencies.permissions import get_current_admin
+from app.models.project import Project
 from app.dependencies.auth import get_current_user
 from app.models.user import User
 from app.schemas.project import (
@@ -11,6 +12,7 @@ from app.schemas.project import (
     ProjectResponse,
     ProjectStatusUpdate,
     ProjectUpdate,
+    ProjectPaginatedResponse
 )
 from app.services import project_service
 from app.utils.response import success_response
@@ -32,11 +34,26 @@ def create_project(
 @router.get("/")
 def get_all_projects(db:Annotated[Session, Depends(get_db)], 
                      admin: Annotated[User, Depends(get_current_admin)],
-                     ):
-    projects = project_service.get_all_project(db)
-    
-    project_data = [ ProjectResponse.model_validate(project).model_dump(mode="json") for project in projects]
-    
+                     page: int = Query(1, ge=1),
+                     page_size: int = Query(15, ge=1, le=100),
+):
+    projects = project_service.get_all_project(db, page, page_size)
+    total = db.query(Project).count()
+    total_pages = (total + page_size - 1) // page_size
+    project_data = ProjectPaginatedResponse.model_validate(
+        {
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+            "total_pages": total_pages,
+            "next_page": page + 1 if page < total_pages else None,
+            "previous_page": (
+                min(page - 1, total_pages) if page > 1 and total_pages else None
+            ),
+            "items": projects,
+        }
+    ).model_dump(mode="json")
+
     return success_response(
         message="Projects retrieved successfully",
         data=project_data,

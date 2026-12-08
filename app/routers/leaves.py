@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
 
 from app.databased import get_db
@@ -16,6 +16,7 @@ from app.schemas.leave import (
     LeaveDecision,
     LeaveHistoryStatus,
     LeaveResponse,
+    LeavePaginatedResponse,
 )
 from app.services import leave_service
 from app.utils.response import error_response, success_response
@@ -181,9 +182,25 @@ def get_my_leaves(
 def get_all_leaves(
     db: Annotated[Session, Depends(get_db)],
     admin: Annotated[User, Depends(get_current_admin)],
+    page: int = Query(1, ge=1),
+    page_size: int = Query(10, ge=1, le=100),
 ):
-    leaves = leave_service.get_all_leaves(db)
-    leave_data = serialize_leave_records(leaves, db)
+    leaves = leave_service.get_all_leaves(db=db, page=page, page_size=page_size)
+    total = db.query(Leave).count()
+    total_pages = (total + page_size - 1) // page_size
+    leave_data = LeavePaginatedResponse.model_validate(
+        {
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+            "total_pages": total_pages,
+            "next_page": page + 1 if page < total_pages else None,
+            "previous_page": (
+                min(page - 1, total_pages) if page > 1 and total_pages else None
+            ),
+            "items": leaves,
+        }
+    ).model_dump(mode="json")
 
     return success_response(
         message="All leave records retrieved successfully",
@@ -217,7 +234,9 @@ def withdraw_leave(
     if current_user.employee is None:
         raise HTTPException(status_code=400, detail="Employee profile not found")
 
-    leave = leave_service.withdraw_leave(leave_id, current_user.employee.id, db)
+    leave = getattr(leave_service, "withdraw_leave")(
+        leave_id, current_user.employee.id, db
+    )
     return success_response(
         message="Leave request withdrawn successfully",
         data=serialize_leave_records([leave], db)[0],

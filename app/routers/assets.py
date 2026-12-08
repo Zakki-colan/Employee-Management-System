@@ -1,11 +1,11 @@
 from typing import Annotated
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status,Query
 from sqlalchemy.orm import Session
 from app.databased import get_db
 from app.models.user import User
 from app.dependencies.permissions import get_current_admin
 from app.dependencies.auth import get_current_user
-from app.schemas.asset import (AssetAssignment, AssetCreate, AssetUpdate, AssetResponse)
+from app.schemas.asset import (AssetAssignment, AssetCreate, AssetUpdate, AssetResponse, AssetPaginatedResponse)
 from app.services import asset_service
 from app.utils.response import success_response
 
@@ -18,15 +18,25 @@ def create_asset(data: AssetCreate, db: Annotated[Session, Depends(get_db)], adm
     return success_response(message=" Asset Created Successfully", data=asset_data, status_code=status.HTTP_201_CREATED)
 
 @router.get("/")
-def get_all_assets(db:Annotated[Session,Depends(get_db)], admin: Annotated[User, Depends(get_current_admin)],):
-    
-    assets = asset_service.get_all_assets(db)
-    
-    asset_data = [
-        AssetResponse.model_validate(asset).model_dump(mode="json") for asset in assets
-    ]
-    
-    return success_response( message="Assets Aetrieved Successfully", data=asset_data, status_code=status.HTTP_200_OK,)
+def get_all_assets(
+    db: Annotated[Session, Depends(get_db)],
+    admin: Annotated[User, Depends(get_current_admin)],
+    page: int = Query(1, ge=1),
+    page_size: int = Query(10, ge=1, le=100),
+):
+    result = asset_service.get_all_assets(
+        db=db,
+        page=page,
+        page_size=page_size
+    )
+
+    asset_data = AssetPaginatedResponse.model_validate(result).model_dump(mode="json")
+
+    return success_response(
+        message="Assets retrieved successfully",
+        data=asset_data,
+        status_code=status.HTTP_200_OK,
+    )
 
 
 @router.get("/my")
@@ -92,8 +102,8 @@ def assign_asset(asset_id: int, data:AssetAssignment, db: Annotated[Session, Dep
     return success_response(message="Asset Assigned Successfully", data=asset_data, status_code=status.HTTP_200_OK,)
 
 @router.patch("/{asset_id}/return")
-def return_asser(assey_id: int, db: Annotated[Session, Depends(get_db)], admin: Annotated[User, Depends(get_current_admin)],):
-    asset = asset_service.returned_asset(assey_id, db)
+def return_asset(asset_id: int, db: Annotated[Session, Depends(get_db)], admin: Annotated[User, Depends(get_current_admin)],):
+    asset = asset_service.returned_asset(asset_id, db)
     
     asset_data = AssetResponse.model_validate(asset).model_dump(mode="json")
     

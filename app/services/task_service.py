@@ -46,8 +46,14 @@ def create_task(data: TaskCreate, admin_id: int, db:Session):
     
     return task
 
-def get_all_tasks(db:Session):
-    tasks = db.query(Task).all()
+def get_all_tasks(db:Session, page: int = 1, page_size: int = 15):
+    tasks = (
+        db.query(Task)
+        .order_by(Task.id)
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
     
     return tasks
 

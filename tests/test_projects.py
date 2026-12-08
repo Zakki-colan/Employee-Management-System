@@ -82,7 +82,9 @@ def test_admin_can_assign_and_unassign_project_employees(client, db_session):
     assert project_detail.json()["data"]["employees"] == expected_employees
     assert project_list.status_code == 200, project_list.text
     listed_project = next(
-        item for item in project_list.json()["data"] if item["id"] == project.id
+        item
+        for item in project_list.json()["data"]["items"]
+        if item["id"] == project.id
     )
     assert listed_project["employees"] == expected_employees
 
@@ -129,7 +131,7 @@ def test_admin_can_list_projects_without_employee_assignments(client, db_session
     response = client.get("/projects/", headers=_authorization_header(admin))
 
     assert response.status_code == 200, response.text
-    assert response.json()["data"][0]["employees"] == []
+    assert response.json()["data"]["items"][0]["employees"] == []
 
 
 def test_assigned_employee_can_update_project_status(client, db_session):

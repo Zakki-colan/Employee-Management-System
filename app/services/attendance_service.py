@@ -115,17 +115,32 @@ def check_out(employee_id: int, db: Session):
     return attendance
 
 
-def get_all_attendance(db: Session, employee_id: int | None = None):
+
+def get_all_attendance(
+    db: Session,
+    employee_id: int | None = None,
+    page: int = 1,
+    page_size: int = 10
+):
     query = db.query(Attendance)
 
     if employee_id is not None:
-        query = query.filter(Attendance.employee_id == employee_id)
+        query = query.filter(
+            Attendance.employee_id == employee_id
+        )
 
-    return query.order_by(
-        Attendance.date.desc(),
-        Attendance.id.desc(),
-    ).all()
+    attendances = (
+        query
+        .order_by(
+            Attendance.date.asc(),
+            Attendance.id.asc()
+        )
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
 
+    return attendances
 
 def get_attendance_by_date(attendance_date: date, db: Session):
 

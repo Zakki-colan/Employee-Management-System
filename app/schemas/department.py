@@ -43,3 +43,12 @@ class DepartmentResponse(BaseModel):
     id: int
     name: str
     description: str | None = None
+
+class DepartmentPaginatedResponse(BaseModel):
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+    next_page: int | None
+    previous_page: int | None
+    items: list[DepartmentResponse]

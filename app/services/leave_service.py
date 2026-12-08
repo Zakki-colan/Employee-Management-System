@@ -22,12 +22,11 @@ LEAVE_APPROVER_ROLES = {
     "PROJECT_COORDINATOR",
 }
 
-# Annual allowances in working days, used when an employee has no saved balance.
 DEFAULT_LEAVE_DAYS = {
-    "Annual Leave": 20,
-    "Casual Leave": 12,
-    "Emergency Leave": 5,
-    "Sick Leave": 10,
+    "Annual Leave": 15,
+    "Casual Leave": 9,
+    "Emergency Leave": 8,
+    "Sick Leave": 5,
 }
 
 
@@ -259,8 +258,16 @@ def get_employee_leave_balances(
     )
 
 
-def get_all_leaves(db: Session):
-    return db.query(Leave).all()
+def get_all_leaves(db: Session, page: int = 1, page_size: int = 10):
+    leaves = (
+        db.query(Leave)
+        .options(joinedload(Leave.leave_type_detail))
+        .order_by(Leave.id)
+        .offset((page - 1)* page_size)
+        .limit(page_size)
+        .all()
+        )
+    return leaves
 
 
 def lock_leave_for_balance_change(leave_id: int, db: Session) -> Leave:

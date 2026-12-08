@@ -57,15 +57,7 @@ class EmployeeUpdate(EmployeeBase):
 
 class EmployeePatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
-    full_name: EmployeeName | None = Field(
-        default=None, json_schema_extra={"example": "Rahul Kumar"}
-    )
-    phone: PhoneNumber | None = Field(
-        default=None,
-        validation_alias=AliasChoices("phone", "phone_number"),
-        json_schema_extra={"example": "9876543210"},
-    )
+    
     hire_date: date | None = None
     position: EmployeePosition | None = None
     salary: Decimal | None = Field(default=None, gt=0)

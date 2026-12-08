@@ -2,7 +2,6 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session, joinedload
 from app.models.department import Department
 from app.models.employee import Employee
-from app.models.leave_balance import LeaveBalance
 from app.models.user import User
 from app.schemas.employee import (
     EmployeeCreate,
@@ -16,9 +15,10 @@ def get_all_employees(db: Session, page: int = 1, page_size: int = 10):
     employee_query = (
         db.query(Employee)
         .options(joinedload(Employee.department))
+        .filter(Employee.is_active.is_(True))
         .order_by(Employee.id)
     )
-    total = db.query(Employee).count()
+    total = db.query(Employee).filter(Employee.is_active.is_(True)).count()
     total_pages = (total + page_size - 1) // page_size
 
     employees = employee_query.offset((page - 1) * page_size).limit(page_size).all()
@@ -40,7 +40,7 @@ def get_employee_by_id(employee_id: int, db: Session):
     employee = (
         db.query(Employee)
         .options(joinedload(Employee.department))
-        .filter(Employee.id == employee_id)
+        .filter(Employee.id == employee_id, Employee.is_active.is_(True))
         .first()
     )
 
@@ -130,23 +130,51 @@ def _apply_employee_update(employee_id: int, fields: dict, db: Session):
         raise
     return employee
 
+def activate_employee(employee_id: int, db: Session):
+    employee = (
+        db.query(Employee)
+        .filter(Employee.id == employee_id, Employee.is_active.is_(False))
+        .first()
+    )
 
-def delete_employee(employee_id: int, db: Session):
+    if not employee:
+        raise HTTPException(status_code=404, detail="Inactive employee not found")
 
-    employee = get_employee_by_id(employee_id, db)
+    employee.is_active = True
 
     try:
-        for attendance in employee.attendances:
-            db.delete(attendance)
-
-        for leave in employee.leaves:
-            db.delete(leave)
-
-        db.query(LeaveBalance).filter_by(employee_id=employee_id).delete()
-        db.delete(employee)
         db.commit()
+        db.refresh(employee)
     except Exception:
         db.rollback()
         raise
 
-    return {"message": "This Employee Deleted Successfully"}
+    return {
+        "employee_id": employee.id,
+        "is_active": employee.is_active,
+    }
+
+
+def delete_employee(employee_id: int, db: Session):
+    employee = (
+        db.query(Employee)
+        .filter(Employee.id == employee_id, Employee.is_active.is_(True))
+        .first()
+    )
+
+    if not employee:
+        raise HTTPException(status_code=404, detail="Active employee not found")
+
+    employee.is_active = False
+
+    try:
+        db.commit()
+        db.refresh(employee)
+    except Exception:
+        db.rollback()
+        raise
+
+    return {
+        "employee_id": employee.id,
+        "is_active": employee.is_active,
+    }

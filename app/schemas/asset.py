@@ -52,10 +52,18 @@ class AssetResponse(BaseModel):
     asset_name: str
     asset_type:str
     serial_number:str
-    purchase_date: date
-    purchase_price: Decimal
+    # purchase_date: date
+    # purchase_price: Decimal
     description: str | None
     status: str
     employee_id: int | None
     assigned_at: datetime | None
     returned_at: datetime | None
+class AssetPaginatedResponse(BaseModel):
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+    next_page: int | None
+    previous_page: int | None
+    items: list[AssetResponse]

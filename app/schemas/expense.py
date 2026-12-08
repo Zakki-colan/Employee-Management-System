@@ -48,10 +48,19 @@ class ExpenseResponse(BaseModel):
     expense_date:date
     description: str
     receipt_url: str | None
-    sataus: str
+    status: str
     assigned_to_user_id: int
     reviewed_by_user_id: int | None
     rejection_reason: str | None
     created_at: datetime | None
     reviewed_at: datetime | None
     paid_at: datetime | None
+    
+class ExpensePaginatedResponse(BaseModel):
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+    next_page: int | None
+    previous_page: int | None
+    items: list[ExpenseResponse]

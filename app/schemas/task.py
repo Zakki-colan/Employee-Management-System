@@ -51,3 +51,12 @@ class TaskResponse(BaseModel) :
     priority: str
     status: str
     created_by: int
+    
+class TaskPaginatedResponse(BaseModel):
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+    next_page: int | None
+    previous_page: int | None
+    items: list[TaskResponse]

@@ -1,7 +1,7 @@
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import Date, ForeignKey, Integer, Numeric, String
+from sqlalchemy import Date, ForeignKey, Integer, Numeric, String, Boolean
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.databased import Base
@@ -19,6 +19,8 @@ class Employee(Base):
     hire_date: Mapped[date] = mapped_column(Date, nullable=False)
     
     position: Mapped[str] = mapped_column(String(100), nullable=False)
+    
+    is_active: Mapped[bool] = mapped_column( Boolean, default=True, nullable=False)
     
     salary: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     
