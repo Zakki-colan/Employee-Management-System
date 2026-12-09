@@ -10,12 +10,14 @@ from app.models.user import User
 from app.schemas.auth import UserAccountUpdate, UserLogin, UserRegister
 from app.utils.security import (
     create_access_token,
+    create_password_reset_token,
     create_refresh_token,
     get_refresh_token_expiry,
     hash_password,
     hash_refresh_token,
     verify_password,
 )
+from app.services.email_service import send_account_created_email, send_email
 
 
 def register_user(data: UserRegister, db: Session, actor: User):
@@ -52,6 +54,13 @@ def _create_user(data: UserRegister, role: str, db: Session) -> User:
     db.add(user)
     db.commit()
     db.refresh(user)
+
+    send_account_created_email(
+        to_email=user.email,
+        username=user.username,
+        role=role,
+        password=data.password,
+    )
 
     return user
 
@@ -332,3 +341,42 @@ def logout_user(token: str, db: Session):
     db.commit()
 
     return {"message": "Logout successful"}
+
+
+def request_password_reset(email: str, db: Session) -> None:
+    user = db.query(User).filter(func.lower(User.email) == email.strip().casefold()).first()
+    if not user or not user.is_active:
+        return
+
+    from app.utils.security import create_password_reset_token
+
+    token = create_password_reset_token(user.id)
+    send_email(
+        user.email,
+        "Reset your EMS password",
+        (
+            f"Hello {user.username},\n\n"
+            "We received a request to reset your password.\n"
+            f"Use this reset token: {token}\n\n"
+            "This token expires in 30 minutes.\n"
+            "If you did not request this, you can ignore this email."
+        ),
+    )
+
+
+def reset_password(token: str, new_password: str, db: Session) -> dict:
+    from app.utils.security import decode_password_reset_token
+
+    try:
+        user_id = decode_password_reset_token(token)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    user = db.get(User, user_id)
+    if not user or not user.is_active:
+        raise HTTPException(status_code=400, detail="User account is unavailable")
+
+    user.hashed_password = hash_password(new_password)
+    db.commit()
+    db.refresh(user)
+    return {"message": "Password reset successful"}

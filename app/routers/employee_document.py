@@ -66,6 +66,54 @@ def serialize_document(
     )
 
 
+def save_employee_document(
+    request: Request,
+    employee_id: int,
+    document_name: str,
+    document_type: str,
+    file: UploadFile,
+    db: Session,
+):
+    document = employee_document_service.upload_employee_document(
+        employee_id=employee_id,
+        document_name=document_name,
+        document_type=document_type,
+        file=file,
+        db=db,
+    )
+    document_data = serialize_document(document, request)
+    return success_response(
+        message="Employee document uploaded successfully",
+        data=document_data,
+        status_code=status.HTTP_201_CREATED,
+    )
+
+
+@router.post("/my/documents")
+def upload_my_document(
+    request: Request,
+    document_name: Annotated[str, Form()],
+    document_type: Annotated[str, Form()],
+    file: Annotated[UploadFile, File()],
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
+):
+    if current_user.employee is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Employee profile not found",
+        )
+
+    return save_employee_document(
+        request=request,
+        employee_id=current_user.employee.id,
+        document_name=document_name,
+        document_type=document_type,
+        file=file,
+        db=db,
+    )
+
+
 @router.post("/employees/{employee_id}/documents")
 def upload_document(
     request: Request,
@@ -78,20 +126,13 @@ def upload_document(
 ):
     check_document_access(employee_id, current_user)
 
-    document = employee_document_service.upload_employee_document(
+    return save_employee_document(
+        request=request,
         employee_id=employee_id,
         document_name=document_name,
         document_type=document_type,
         file=file,
         db=db,
-    )
-
-    document_data = serialize_document(document, request)
-
-    return success_response(
-        message="Employee document uploaded successfully",
-        data=document_data,
-        status_code=status.HTTP_201_CREATED,
     )
 
 

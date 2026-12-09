@@ -6,6 +6,7 @@ from app.models.employee import Employee
 from app.models.expense import Expense
 from app.models.user import User
 from app.schemas.expense import ExpenseCreate, ExpenseDecision
+from app.services.email_service import send_email
 
 EXPENSE_APPROVER_ROLES = {
     "ADMIN",
@@ -81,6 +82,18 @@ def create_expense(employee_id: int, user_id: int, data: ExpenseCreate, db: Sess
     db.commit()
     db.refresh(expense)
 
+    approver = db.get(User, data.assigned_to_user_id)
+    if approver:
+        send_email(
+            approver.email,
+            "New expense request",
+            (
+                f"{employee.full_name} submitted an expense request "
+                f"of {expense.currency} {expense.amount}. "
+                "Please review it in the EMS."
+            ),
+        )
+
     return expense
 
 def get_employee_expenses(employee_id: int, db: Session):
@@ -131,6 +144,16 @@ def review_expense( expense_id: int, data: ExpenseDecision, reviewer_id: int, db
 
     db.commit()
     db.refresh(expense)
+
+    send_email(
+        expense.employee.user.email,
+        f"Expense request {expense.status.lower()}",
+        (
+            f"Hello {expense.employee.full_name},\n\n"
+            f"Your expense request for {expense.currency} {expense.amount} "
+            f"has been {expense.status.lower()}."
+        ),
+    )
 
     return expense
     

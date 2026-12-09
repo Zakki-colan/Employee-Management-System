@@ -7,8 +7,10 @@ from app.databased import get_db
 from app.dependencies.permissions import get_current_admin, get_current_super_admin
 from app.models.user import User
 from app.schemas.auth import (
+    # ForgotPasswordRequest,
     LogoutRequest,
     RefreshTokenRequest,
+    # ResetPasswordRequest,
     UserLogin,
     UserRegister,
     UserRoleUpdate,
@@ -20,6 +22,8 @@ from app.services.auth_service import (
     refresh_access_token,
     register_user,
     update_user_role as change_user_role,
+    request_password_reset,
+    reset_password,
 )
 from app.utils.response import success_response
 
@@ -84,3 +88,29 @@ def logout(data: LogoutRequest, db: Annotated[Session, Depends(get_db)]):
     return success_response(
         message=result["message"], status_code=status.HTTP_200_OK, data={}
     )
+
+
+# @router.post("/forgot-password")
+# def forgot_password(
+#     data: ForgotPasswordRequest,
+#     db: Annotated[Session, Depends(get_db)],
+# ):
+#     request_password_reset(str(data.email), db)
+#     return success_response(
+#         message="If your account exists, a password reset email has been sent",
+#         status_code=status.HTTP_200_OK,
+#         data={},
+#     )
+
+
+# @router.post("/reset-password")
+# def reset_password_endpoint(
+#     data: ResetPasswordRequest,
+#     db: Annotated[Session, Depends(get_db)],
+# ):
+#     result = reset_password(data.token, data.password, db)
+#     return success_response(
+#         message=result["message"],
+#         status_code=status.HTTP_200_OK,
+#         data={},
+#     )

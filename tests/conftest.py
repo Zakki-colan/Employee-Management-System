@@ -52,3 +52,24 @@ def client(db_session):
             yield test_client
     finally:
         app.dependency_overrides.pop(get_db, None)
+
+
+@pytest.fixture(autouse=True)
+def mock_email_sending():
+    targets = [
+        "app.services.auth_service.send_email",
+        "app.routers.leaves.send_email",
+        "app.services.expense_service.send_email",
+        "app.services.task_service.send_email",
+        "app.services.project_service.send_email",
+        "app.services.asset_service.send_email",
+        "app.services.attendance_service.send_email",
+    ]
+    started_patches = [patch(target, return_value=True) for target in targets]
+    for email_patch in started_patches:
+        email_patch.start()
+    try:
+        yield
+    finally:
+        for email_patch in reversed(started_patches):
+            email_patch.stop()

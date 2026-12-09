@@ -44,7 +44,15 @@ class AssetAssignment(BaseModel):
     model_config = ConfigDict(extra="forbid")
     
     employee_id: int = Field(gt=0)
-    
+
+
+class AssetEmployeeResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str = Field(validation_alias="full_name")
+
+
 class AssetResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     
@@ -56,7 +64,7 @@ class AssetResponse(BaseModel):
     # purchase_price: Decimal
     description: str | None
     status: str
-    employee_id: int | None
+    employee: AssetEmployeeResponse | None
     assigned_at: datetime | None
     returned_at: datetime | None
 class AssetPaginatedResponse(BaseModel):

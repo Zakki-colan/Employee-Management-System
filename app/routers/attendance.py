@@ -7,7 +7,11 @@ from app.dependencies.auth import get_current_user
 from app.dependencies.permissions import get_current_admin
 from app.models.attendance import Attendance
 from app.models.user import User
-from app.schemas.attendance import AttendanceResponse, AttendancePaginatedResponse
+from app.schemas.attendance import (
+    AttendanceDaysPaginatedResponse,
+    AttendancePaginatedResponse,
+    AttendanceResponse,
+)
 from app.services import attendance_service
 from app.utils.response import success_response
 
@@ -75,18 +79,15 @@ def get_my_attendance(
 ):
     employee_id = get_employee_id(current_user)
 
-    attendances = attendance_service.get_all_attendance(
+    attendance_days, total = attendance_service.get_grouped_employee_attendance(
+        employee_id,
         db,
-        employee_id=employee_id,
         page=page,
         page_size=page_size,
     )
 
-    total = db.query(Attendance).filter(
-        Attendance.employee_id == employee_id
-    ).count()
     total_pages = (total + page_size - 1) // page_size
-    attendance_data = AttendancePaginatedResponse.model_validate(
+    attendance_data = AttendanceDaysPaginatedResponse.model_validate(
         {
             "total": total,
             "page": page,
@@ -96,7 +97,7 @@ def get_my_attendance(
             "previous_page": (
                 min(page - 1, total_pages) if page > 1 and total_pages else None
             ),
-            "items": attendances,
+            "items": attendance_days,
         }
     ).model_dump(mode="json")
 
@@ -196,5 +197,17 @@ def get_employee_monthly_attendance(
     return success_response(
         message="Employee monthly attendance retrieved successfully",
         data=summary,
+    )
+
+
+@router.post("/send-missing-reminders")
+def send_missing_attendance_reminders(
+    db: Annotated[Session, Depends(get_db)],
+    admin: Annotated[User, Depends(get_current_admin)],
+):
+    result = attendance_service.send_missing_attendance_reminders(db)
+    return success_response(
+        message="Attendance reminders sent",
+        data=result,
         status_code=status.HTTP_200_OK,
     )

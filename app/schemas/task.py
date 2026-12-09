@@ -31,10 +31,12 @@ class TaskStatusUpdate(BaseModel):
     @model_validator(mode="after")
     def validate_status(self):
         
-        allowed_statuses = ["TODO", "IN_PROGRESS", "COMPLETED"]
+        allowed_statuses = ["TODO", "IN_PROGRESS", "COMPLETED", "ON_HOLD"]
         
         if self.status.upper() not in allowed_statuses:
-            raise ValueError("Status Must be TODO, IN_PROGRESS, or COMPLETED")
+            raise ValueError(
+                "Status must be TODO, IN_PROGRESS, COMPLETED, or ON_HOLD"
+            )
         self.status = self.status.upper()
         
         return self

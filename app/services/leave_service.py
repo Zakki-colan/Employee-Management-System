@@ -29,7 +29,7 @@ LEAVE_APPROVER_ROLES = {
 
 DEFAULT_LEAVE_DAYS = {
     "Annual Leave": 15,
-    "Casual Leave": 9,
+    "Casual Leave": 12,
     "Emergency Leave": 8,
     "Sick Leave": 5,
 }
@@ -82,6 +82,36 @@ def get_leave_balance(
         .all()
     )
     return default_leave_balance(employee_id, leave_type, year, accepted_leaves, db)
+
+
+def pending_leave_days(
+    employee_id: int,
+    leave_type_id: int,
+    year: int,
+    db: Session,
+    *,
+    exclude_leave_id: int | None = None,
+) -> float:
+    query = db.query(Leave).filter(
+        Leave.employee_id == employee_id,
+        Leave.leave_type_id == leave_type_id,
+        Leave.status == "PENDING",
+        Leave.start_date >= date(year, 1, 1),
+        Leave.start_date < date(year + 1, 1, 1),
+    )
+    if exclude_leave_id is not None:
+        query = query.filter(Leave.id != exclude_leave_id)
+
+    pending_leaves = query.all()
+    return sum(
+        leave.leave_days
+        or (
+            0.5
+            if leave.half_day_session is not None
+            else calculate_leave_days(leave.start_date, leave.end_date, db)
+        )
+        for leave in pending_leaves
+    )
 
 
 def get_leave_approvers(requester_id: int, db: Session):
@@ -206,12 +236,18 @@ def apply_leave(employee_id: int, data: LeaveCreate, db: Session):
     balance_type = leave_type_for_balance(leave_type_name)
     balance = get_leave_balance(employee_id, balance_type, data.start_date.year, db)
 
-    available_days = balance.total_days - balance.used_days
+    available_days = (
+        balance.total_days
+        - balance.used_days
+        - pending_leave_days(
+            employee_id, data.leave_type_id, data.start_date.year, db
+        )
+    )
 
     if leave_days > available_days:
         raise HTTPException(
             status_code=400,
-            detail=f"Insufficient leave balance. Available days: {available_days}",
+            detail=f"Insufficient leave balance. Available days: {available_days:g}",
         )
 
     validate_leave_approver(data.assigned_to_user_id, employee.user_id, db)
@@ -353,11 +389,21 @@ def _approve_leave(leave: Leave, db: Session) -> None:
         leave.end_date,
         db,
     )
-    available_days = balance.total_days - balance.used_days
+    available_days = (
+        balance.total_days
+        - balance.used_days
+        - pending_leave_days(
+            leave.employee_id,
+            leave.leave_type_id,
+            leave.start_date.year,
+            db,
+            exclude_leave_id=leave.id,
+        )
+    )
     if leave_days > available_days:
         raise HTTPException(
             status_code=400,
-            detail=f"Insufficient leave balance. Available days: {available_days}",
+            detail=f"Insufficient leave balance. Available days: {available_days:g}",
         )
 
     balance.used_days += leave_days
@@ -410,6 +456,7 @@ def review_leave(
     except Exception:
         db.rollback()
         raise
+
     return leave
 
 

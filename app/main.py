@@ -112,6 +112,13 @@ async def swagger_docs(request: Request):
       (() => {
         const operationId = "operations-Leaves-apply_for_leave_leaves__post";
         const allowedValues = new Set(["0", "1", "2"]);
+        let enhancementScheduled = false;
+
+        function setStatus(status, message) {
+          if (status.textContent !== message) {
+            status.textContent = message;
+          }
+        }
 
         function enhanceLeaveRequest() {
           const operation = document.getElementById(operationId);
@@ -151,13 +158,13 @@ async def swagger_docs(request: Request):
                   ? "0"
                   : String(payload.half_day_session);
               if (!allowedValues.has(value)) {
-                status.textContent = "Choose 0, 1, or 2 for leave duration.";
+                setStatus(status, "Choose 0, 1, or 2 for leave duration.");
                 return;
               }
               selection.value = value;
-              status.textContent = "";
+              setStatus(status, "");
             } catch {
-              status.textContent = "Enter valid JSON before changing duration.";
+              setStatus(status, "Enter valid JSON before changing duration.");
             }
           }
 
@@ -172,9 +179,9 @@ async def swagger_docs(request: Request):
               ).set;
               valueSetter.call(editor, JSON.stringify(payload, null, 2));
               editor.dispatchEvent(new Event("input", { bubbles: true }));
-              status.textContent = "";
+              setStatus(status, "");
             } catch {
-              status.textContent = "Enter valid JSON before changing duration.";
+              setStatus(status, "Enter valid JSON before changing duration.");
             }
           }
 
@@ -189,7 +196,36 @@ async def swagger_docs(request: Request):
           syncFromRequestBody();
         }
 
-        new MutationObserver(enhanceLeaveRequest).observe(
+        function scheduleEnhancement() {
+          if (enhancementScheduled) return;
+          enhancementScheduled = true;
+          window.requestAnimationFrame(() => {
+            enhancementScheduled = false;
+            enhanceLeaveRequest();
+          });
+        }
+
+        function containsLeaveOperation(node) {
+          return (
+            node instanceof Element &&
+            (node.id === operationId ||
+              node.querySelector(`#${operationId}`) !== null)
+          );
+        }
+
+        new MutationObserver((mutations) => {
+          const operation = document.getElementById(operationId);
+          const control = operation?.querySelector(".leave-session-dropdown");
+          const relevantChange = mutations.some((mutation) => {
+            if (control && control.contains(mutation.target)) return false;
+            if (operation && operation.contains(mutation.target)) return true;
+            return [...mutation.addedNodes, ...mutation.removedNodes].some(
+              containsLeaveOperation
+            );
+          });
+
+          if (relevantChange) scheduleEnhancement();
+        }).observe(
           document.documentElement,
           { childList: true, subtree: true }
         );

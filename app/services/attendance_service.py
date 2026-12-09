@@ -2,10 +2,12 @@ from datetime import date, datetime, time, timezone
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app.models.attendance import Attendance
 from app.models.employee import Employee
+from app.services.email_service import send_email
 INDIA_TZ = ZoneInfo("Asia/Kolkata")
 SHIFT_START = time(9)
 HALF_DAY_THRESHOLD_SECONDS = 4 * 60 * 60
@@ -59,7 +61,12 @@ def session_seconds(attendance: Attendance, now: datetime | None = None) -> int:
 
 
 def check_in(employee_id: int, db: Session):
-    employee = db.query(Employee).filter(Employee.id == employee_id).first()
+    employee = (
+        db.query(Employee)
+        .filter(Employee.id == employee_id)
+        .with_for_update()
+        .first()
+    )
 
     if not employee:
         raise HTTPException(status_code=404, detail="Employee Not Found")
@@ -76,6 +83,20 @@ def check_in(employee_id: int, db: Session):
     if open_attendance:
         raise HTTPException(
             status_code=400, detail="Please complete your previous check-out first."
+        )
+
+    todays_attendance = (
+        db.query(Attendance.id)
+        .filter(
+            Attendance.employee_id == employee_id,
+            Attendance.date == today,
+        )
+        .first()
+    )
+    if todays_attendance:
+        raise HTTPException(
+            status_code=400,
+            detail="Attendance has already been recorded for today.",
         )
 
     attendance = Attendance(
@@ -159,6 +180,63 @@ def get_all_attendance(
 
     return attendances
 
+
+def get_grouped_employee_attendance(
+    employee_id: int,
+    db: Session,
+    page: int = 1,
+    page_size: int = 10,
+):
+    attendance_query = db.query(Attendance).filter(
+        Attendance.employee_id == employee_id
+    )
+    total_days = (
+        db.query(func.count(func.distinct(Attendance.date)))
+        .filter(Attendance.employee_id == employee_id)
+        .scalar()
+        or 0
+    )
+    attendance_dates = [
+        row[0]
+        for row in attendance_query.with_entities(Attendance.date)
+        .distinct()
+        .order_by(Attendance.date.asc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    ]
+    if not attendance_dates:
+        return [], total_days
+
+    sessions = (
+        attendance_query.filter(Attendance.date.in_(attendance_dates))
+        .order_by(Attendance.date.asc(), Attendance.id.asc())
+        .all()
+    )
+    sessions_by_date: dict[date, list[Attendance]] = {
+        attendance_date: [] for attendance_date in attendance_dates
+    }
+    for session in sessions:
+        sessions_by_date[session.date].append(session)
+
+    grouped_attendance = [
+        {
+            "id": sessions_by_date[attendance_date][0].id,
+            "employee": sessions_by_date[attendance_date][0].employee,
+            "date": attendance_date,
+            "sessions": sessions_by_date[attendance_date],
+            "total_working_hours": format_duration(
+                sum(
+                    session_seconds(session)
+                    for session in sessions_by_date[attendance_date]
+                )
+            ),
+        }
+        for attendance_date in attendance_dates
+    ]
+    return grouped_attendance, total_days
+
+
 def get_attendance_by_date(attendance_date: date, db: Session):
 
     return db.query(Attendance).filter(Attendance.date == attendance_date).all()
@@ -226,7 +304,7 @@ def get_daily_attendance_summary(
         )
 
     return {
-        "employee_id": employee_id,
+        "employee": _employee_response(employee_id, db),
         "date": attendance_date.isoformat(),
         "sessions": sessions,
         "total_sessions": len(attendances),
@@ -309,7 +387,7 @@ def get_monthly_attendance_summary(
     ]
 
     return {
-        "employee_id": employee_id,
+        "employee": _employee_response(employee_id, db),
         "year": year,
         "month": month,
         "working_days": len(daily_totals),
@@ -323,3 +401,64 @@ def get_monthly_attendance_summary(
         "total_working_duration": format_duration(total_seconds),
         "daily_attendance": daily_attendance,
     }
+
+
+def _employee_response(employee_id: int, db: Session) -> dict | None:
+    employee = db.query(Employee).filter(Employee.id == employee_id).first()
+    if employee is None:
+        return None
+    return {"id": employee.id, "name": employee.full_name}
+
+
+def send_missing_attendance_reminders(db: Session) -> dict:
+    today = local_now().date()
+    sent = 0
+
+    active_employees = (
+        db.query(Employee)
+        .filter(Employee.is_active.is_(True))
+        .all()
+    )
+
+    for employee in active_employees:
+        todays_attendance = (
+            db.query(Attendance)
+            .filter(
+                Attendance.employee_id == employee.id,
+                Attendance.date == today,
+            )
+            .order_by(Attendance.id.desc())
+            .all()
+        )
+
+        if not todays_attendance:
+            was_sent = send_email(
+                employee.user.email,
+                "Attendance reminder: check-in required",
+                (
+                    f"Hello {employee.full_name},\n\n"
+                    "You have not checked in for today's attendance. "
+                    "Please complete your check-in in the EMS."
+                ),
+            )
+        else:
+            open_session = next(
+                (row for row in todays_attendance if row.check_out is None),
+                None,
+            )
+            if open_session is None:
+                continue
+            was_sent = send_email(
+                employee.user.email,
+                "Attendance reminder: check-out required",
+                (
+                    f"Hello {employee.full_name},\n\n"
+                    "Your attendance check-in is still open. "
+                    "Please complete your check-out in the EMS."
+                ),
+            )
+
+        if was_sent:
+            sent += 1
+
+    return {"sent": sent}

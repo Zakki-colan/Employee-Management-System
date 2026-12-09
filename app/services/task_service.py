@@ -4,6 +4,7 @@ from app.models.task import Task
 from app.models.project import Project
 from app.models.employee import Employee
 from app.schemas.task import TaskCreate, TaskUpdate
+from app.services.email_service import send_email
 
 def check_project(project_id: int, db: Session):
     project = db.query(Project).filter(Project.id == project_id).first()
@@ -22,9 +23,37 @@ def check_employee(employee_id: int | None , db:Session):
             raise HTTPException(status_code=404, detail= "Employee is Not Found")
         
         
+def check_duplicate_assignment(
+    data: TaskCreate | TaskUpdate,
+    db: Session,
+    *,
+    exclude_task_id: int | None = None,
+) -> None:
+    if data.assigned_to is None:
+        return
+
+    query = db.query(Task.id).filter(
+        Task.project_id == data.project_id,
+        Task.assigned_to == data.assigned_to,
+        Task.task_name == data.task_name,
+        Task.description == data.description,
+        Task.due_date == data.due_date,
+        Task.priority == data.priority,
+    )
+    if exclude_task_id is not None:
+        query = query.filter(Task.id != exclude_task_id)
+
+    if query.first():
+        raise HTTPException(
+            status_code=409,
+            detail="This task is already assigned to this employee in the project",
+        )
+
+
 def create_task(data: TaskCreate, admin_id: int, db:Session):
     check_project(data.project_id, db)
     check_employee(data.assigned_to, db)
+    check_duplicate_assignment(data, db)
     
     task = Task(
         task_name= data.task_name,
@@ -43,6 +72,20 @@ def create_task(data: TaskCreate, admin_id: int, db:Session):
     except Exception:
         db.rollback()
         raise
+
+    if task.assigned_to:
+        employee = db.get(Employee, task.assigned_to)
+        if employee:
+            send_email(
+                employee.user.email,
+                "New task assigned",
+                (
+                    f"Hello {employee.full_name},\n\n"
+                    f"A new task has been assigned to you: {task.task_name}.\n"
+                    f"Due date: {task.due_date}\n"
+                    f"Priority: {task.priority}"
+                ),
+            )
     
     return task
 
@@ -75,6 +118,7 @@ def update_task(task_id: int, data: TaskUpdate, db:Session):
     
     check_project(data.project_id, db)
     check_employee(data.assigned_to, db)
+    check_duplicate_assignment(data, db, exclude_task_id=task_id)
     
     task.task_name = data.task_name
     task.description = data.description

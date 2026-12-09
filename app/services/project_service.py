@@ -2,7 +2,64 @@ from fastapi import HTTPException
 import sqlalchemy.orm
 from app.models.employee import Employee
 from app.models.project import Project
+from app.models.task import Task
 from app.schemas.project import ProjectAssignment, ProjectCreate, ProjectUpdate
+from app.services.email_service import send_email
+
+
+def serialize_projects(projects: list[Project], db: sqlalchemy.orm.Session):
+    if not projects:
+        return []
+
+    project_ids = [project.id for project in projects]
+    task_statuses: dict[tuple[int, int], list[str]] = {}
+    task_rows = (
+        db.query(Task.project_id, Task.assigned_to, Task.status)
+        .filter(
+            Task.project_id.in_(project_ids),
+            Task.assigned_to.is_not(None),
+        )
+        .all()
+    )
+    for project_id, employee_id, task_status in task_rows:
+        if employee_id is None:
+            continue
+        task_statuses.setdefault((project_id, employee_id), []).append(
+            task_status.strip().upper()
+        )
+
+    return [
+        {
+            "id": project.id,
+            "project_name": project.project_name,
+            "description": project.description,
+            "start_date": project.start_date,
+            "deadline": project.deadline,
+            "created_by": project.created_by,
+            "employees": [
+                {
+                    "id": employee.id,
+                    "full_name": employee.full_name,
+                    "status": _summarize_task_statuses(
+                        task_statuses.get((project.id, employee.id), [])
+                    ),
+                }
+                for employee in project.employees
+            ],
+        }
+        for project in projects
+    ]
+
+
+def _summarize_task_statuses(statuses: list[str]) -> str:
+    if "ON_HOLD" in statuses:
+        return "ON_HOLD"
+    if "IN_PROGRESS" in statuses:
+        return "IN_PROGRESS"
+    if statuses and all(status == "COMPLETED" for status in statuses):
+        return "COMPLETED"
+    return "PLANNED"
+
 
 def create_project(data: ProjectCreate, admin_id: int, db: sqlalchemy.orm.Session):
     
@@ -83,6 +140,18 @@ def assign_project_employees(
     except Exception:
         db.rollback()
         raise
+
+    for employee in project.employees:
+        send_email(
+            employee.user.email,
+            f"Assigned to project: {project.project_name}",
+            (
+                f"Hello {employee.full_name},\n\n"
+                f"You have been assigned to the project "
+                f"{project.project_name}.\n"
+                f"Deadline: {project.deadline}"
+            ),
+        )
     return project
 
 

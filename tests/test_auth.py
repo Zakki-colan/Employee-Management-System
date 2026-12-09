@@ -12,8 +12,73 @@ from app.models.attendance import Attendance
 from app.models.department import Department
 from app.models.employee import Employee
 from app.models.user import User
-from app.services import employee_service
-from app.utils.security import create_access_token, hash_password
+from app.schemas.auth import UserRegister
+from app.services import auth_service, employee_service
+from app.services.email_service import (
+    render_account_created_email,
+    render_notification_email,
+)
+from app.utils.security import (
+    create_access_token,
+    decode_password_reset_token,
+    hash_password,
+)
+
+
+def test_new_account_email_includes_login_email_and_password(
+    db_session, monkeypatch
+):
+    sent_emails = []
+    monkeypatch.setattr(
+        auth_service,
+        "send_account_created_email",
+        lambda *args, **kwargs: sent_emails.append((args, kwargs)),
+    )
+    data = UserRegister(
+        username="New Employee",
+        email="new-employee@example.com",
+        password="admin-provided-password",
+    )
+
+    user = auth_service._create_user(data, "EMPLOYEE", db_session)
+
+    assert len(sent_emails) == 1
+    args, kwargs = sent_emails[0]
+    assert not args
+    assert kwargs["to_email"] == "new-employee@example.com"
+    assert kwargs["username"] == "New Employee"
+    assert kwargs["role"] == "EMPLOYEE"
+    assert kwargs["password"] == "admin-provided-password"
+    text_body, html_body = render_account_created_email(
+        username=kwargs["username"],
+        email=kwargs["to_email"],
+        role=kwargs["role"],
+        password=kwargs["password"],
+    )
+    assert "new-employee@example.com" in text_body
+    assert "new-employee@example.com" in html_body
+    assert "admin-provided-password" in text_body
+    assert "admin-provided-password" in html_body
+    assert "$styles" not in html_body
+    assert "$username" not in html_body
+    assert "align=\"center\"" in html_body
+    assert "background-color:#1f2937" in html_body
+    assert "class=\"header\"" in html_body
+
+
+def test_notification_email_uses_shared_html_template():
+    html_body = render_notification_email(
+        "Leave request approved",
+        "Hello <Employee>,\nYour leave request was approved.",
+    )
+
+    assert "<h1 style=\"margin:0; font-size:24px;\">Leave request approved</h1>" in html_body
+    assert "Hello &lt;Employee&gt;," in html_body
+    assert "$subject" not in html_body
+    assert "$body_html" not in html_body
+    assert "$styles" not in html_body
+    assert "align=\"center\"" in html_body
+    assert "background-color:#1f2937" in html_body
 
 
 def test_register_and_login_with_email():

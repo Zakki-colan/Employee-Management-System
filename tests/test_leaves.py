@@ -3,13 +3,21 @@ from uuid import uuid4
 
 from app.models import Department, Employee, Leave, User
 from app.models.holiday import Holiday
+from app.models.leave_balance import LeaveBalance
 from app.models.leave_type import LeaveType
+from app.routers import leaves as leave_router
 from app.services import leave_service
 from app.utils.security import create_access_token
 
 
 def test_apply_leave(client, db_session, monkeypatch):
     monkeypatch.setattr(leave_service, "local_now", lambda: datetime(2026, 12, 9, 12))
+    sent_emails = []
+    monkeypatch.setattr(
+        leave_router,
+        "send_email",
+        lambda *args: sent_emails.append(args),
+    )
     unique = uuid4().hex
     user = User(
         username=f"leave-{unique}",
@@ -64,6 +72,21 @@ def test_apply_leave(client, db_session, monkeypatch):
         assert response.status_code == 201
         assert response.json()["data"]["employee_id"] == employee.id
         assert response.json()["data"]["status"] == "PENDING"
+        assert sent_emails[0][0] == approver.email
+        assert sent_emails[0][1] == "New leave request"
+
+        review_response = client.patch(
+            f"/leaves/{response.json()['data']['id']}/review",
+            json={"status": "ACCEPTED"},
+            headers={
+                "Authorization": (
+                    f"Bearer {create_access_token({'sub': str(approver.id)})}"
+                )
+            },
+        )
+        assert review_response.status_code == 200, review_response.text
+        assert sent_emails[1][0] == user.email
+        assert sent_emails[1][1] == "Leave request accepted"
 
         retrospective_leave = {
             "leave_type_id": db_session.query(LeaveType.id)
@@ -108,6 +131,9 @@ def test_apply_leave(client, db_session, monkeypatch):
         db_session.query(Leave).filter(Leave.employee_id == employee.id).delete(
             synchronize_session=False
         )
+        db_session.query(LeaveBalance).filter(
+            LeaveBalance.employee_id == employee.id
+        ).delete(synchronize_session=False)
         db_session.delete(employee)
         db_session.delete(user)
         db_session.delete(approver)

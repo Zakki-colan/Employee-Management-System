@@ -1,6 +1,6 @@
 from datetime import date
 
-from app.models import Department, Employee, Project, User
+from app.models import Department, Employee, Project, Task, User
 from app.schemas.employee import EmployeePosition
 from app.utils.security import create_access_token
 
@@ -65,8 +65,16 @@ def test_admin_can_assign_and_unassign_project_employees(client, db_session):
     assert response.status_code == 200
     assigned = response.json()["data"]["employees"]
     assert assigned == [
-        {"id": first_employee.id, "full_name": first_employee.full_name},
-        {"id": second_employee.id, "full_name": second_employee.full_name},
+        {
+            "id": first_employee.id,
+            "full_name": first_employee.full_name,
+            "status": "PLANNED",
+        },
+        {
+            "id": second_employee.id,
+            "full_name": second_employee.full_name,
+            "status": "PLANNED",
+        },
     ]
 
     project_detail = client.get(
@@ -75,8 +83,16 @@ def test_admin_can_assign_and_unassign_project_employees(client, db_session):
     )
     project_list = client.get("/projects/", headers=headers)
     expected_employees = [
-        {"id": first_employee.id, "full_name": first_employee.full_name},
-        {"id": second_employee.id, "full_name": second_employee.full_name},
+        {
+            "id": first_employee.id,
+            "full_name": first_employee.full_name,
+            "status": "PLANNED",
+        },
+        {
+            "id": second_employee.id,
+            "full_name": second_employee.full_name,
+            "status": "PLANNED",
+        },
     ]
     assert project_detail.status_code == 200, project_detail.text
     assert project_detail.json()["data"]["employees"] == expected_employees
@@ -132,6 +148,68 @@ def test_admin_can_list_projects_without_employee_assignments(client, db_session
 
     assert response.status_code == 200, response.text
     assert response.json()["data"]["items"][0]["employees"] == []
+
+
+def test_my_projects_summarizes_each_employees_task_status(client, db_session):
+    admin = User(
+        username="project-status-summary-admin",
+        email="project-status-summary-admin@example.com",
+        hashed_password="test-hash",
+        role="ADMIN",
+    )
+    department = Department(name="Project Status Summary")
+    db_session.add_all([admin, department])
+    db_session.flush()
+    employees = [
+        _create_employee(db_session, department, index)
+        for index in range(10, 15)
+    ]
+    project = Project(
+        project_name="Status Summary Project",
+        start_date=date(2026, 1, 1),
+        deadline=date(2026, 12, 31),
+        created_by=admin.id,
+        employees=employees,
+    )
+    db_session.add(project)
+    db_session.flush()
+
+    task_statuses = [
+        ["COMPLETED"],
+        ["IN_PROGRESS", "TODO"],
+        ["ON_HOLD", "IN_PROGRESS"],
+        ["COMPLETED", "TODO"],
+        [],
+    ]
+    for employee, statuses in zip(employees, task_statuses):
+        for index, task_status in enumerate(statuses):
+            db_session.add(
+                Task(
+                    task_name=f"Task {employee.id}-{index}",
+                    project_id=project.id,
+                    assigned_to=employee.id,
+                    due_date=date(2026, 12, 15),
+                    priority="MEDIUM",
+                    status=task_status,
+                    created_by=admin.id,
+                )
+            )
+    db_session.commit()
+
+    response = client.get(
+        "/projects/my",
+        headers=_authorization_header(employees[0].user),
+    )
+
+    assert response.status_code == 200, response.text
+    result = response.json()["data"]["items"][0]["employees"]
+    assert [employee["status"] for employee in result] == [
+        "COMPLETED",
+        "IN_PROGRESS",
+        "ON_HOLD",
+        "PLANNED",
+        "PLANNED",
+    ]
 
 
 def test_assigned_employee_can_update_project_status(client, db_session):

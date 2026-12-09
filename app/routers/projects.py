@@ -50,7 +50,7 @@ def get_all_projects(db:Annotated[Session, Depends(get_db)],
             "previous_page": (
                 min(page - 1, total_pages) if page > 1 and total_pages else None
             ),
-            "items": projects,
+            "items": project_service.serialize_projects(projects, db),
         }
     ).model_dump(mode="json")
 
@@ -74,7 +74,6 @@ def get_my_projects(
         )
 
     projects = project_service.get_my_projects(current_user.employee.id, db)
-    projects = project_service.get_my_projects(current_user.employee.id, db)
     total = len(projects)
     total_pages = (total + page_size - 1) // page_size
     start = (page - 1) * page_size
@@ -86,7 +85,9 @@ def get_my_projects(
                 "total_pages": total_pages,
                 "next_page": page + 1 if page < total_pages else None,
                 "previous_page": page - 1 if page > 1 else None,
-                "items": projects[start : start + page_size],
+                "items": project_service.serialize_projects(
+                    projects[start : start + page_size], db
+                ),
             }
         ).model_dump(mode="json")
 
@@ -113,7 +114,9 @@ def get_project_by_id(
                 detail="You are not authorized to view this project",
             )
     
-    project_data = ProjectResponse.model_validate(project).model_dump(mode="json")
+    project_data = ProjectResponse.model_validate(
+        project_service.serialize_projects([project], db)[0]
+    ).model_dump(mode="json")
     
     return success_response(message="You'r Project retrieved Successfully!", data= project_data, status_code=status.HTTP_200_OK,)
 
@@ -125,7 +128,9 @@ def assign_project_employees(
     admin: Annotated[User, Depends(get_current_admin)],
 ):
     project = project_service.assign_project_employees(project_id, data, db)
-    project_data = ProjectResponse.model_validate(project).model_dump(mode="json")
+    project_data = ProjectResponse.model_validate(
+        project_service.serialize_projects([project], db)[0]
+    ).model_dump(mode="json")
 
     return success_response(
         message="Project employees assigned successfully",
@@ -153,7 +158,9 @@ def update_project_status(
         current_user.employee.id,
         db,
     )
-    project_data = ProjectResponse.model_validate(project).model_dump(mode="json")
+    project_data = ProjectResponse.model_validate(
+        project_service.serialize_projects([project], db)[0]
+    ).model_dump(mode="json")
     return success_response(
         message="Project status updated successfully",
         data=project_data,
@@ -166,7 +173,9 @@ def update_project( project_id: int, data:ProjectUpdate, db:Annotated[Session, D
     
     project = project_service.update_project(project_id, data, db)
     
-    project_data = ProjectResponse.model_validate(project).model_dump(mode="json")
+    project_data = ProjectResponse.model_validate(
+        project_service.serialize_projects([project], db)[0]
+    ).model_dump(mode="json")
     
     return success_response(message="You'r Project Update Successfully.!", data=project_id, status_code=status.HTTP_200_OK,)
 

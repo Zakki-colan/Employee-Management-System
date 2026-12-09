@@ -57,6 +57,7 @@ class ProjectEmployeeResponse(BaseModel):
 
     id: int
     full_name: str
+    status: str
 
 
 class ProjectResponse(BaseModel):

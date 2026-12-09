@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from app.models.asset import Asset
 from app.models.employee import Employee
 from app.schemas.asset import AssetCreate,AssetUpdate
+from app.services.email_service import send_email
 
 def get_asset_by_id(asset_id: int, db: Session):
     asset = db.query(Asset).filter(Asset.id == asset_id).first()
@@ -118,6 +119,16 @@ def assign_asset(asset_id: int, employee_id: int, db:Session):
     except Exception:
         db.rollback()
         raise
+
+    send_email(
+        employee.user.email,
+        "Asset assigned",
+        (
+            f"Hello {employee.full_name},\n\n"
+            f"{asset.asset_name} ({asset.serial_number}) has been "
+            "assigned to you."
+        ),
+    )
     return asset
 
 def returned_asset(asset_id: int, db: Session):
@@ -125,6 +136,8 @@ def returned_asset(asset_id: int, db: Session):
     
     if asset.status != "ASSIGNED" or asset.employee_id is None:
         raise HTTPException(status_code=400, detail="This asset is not currently assigned to anyone!!")
+
+    employee = asset.employee
     
     asset.employee_id = None
     asset.status = "AVAILABLE"
@@ -137,6 +150,17 @@ def returned_asset(asset_id: int, db: Session):
     except Exception:
         db.rollback()
         raise
+
+    if employee:
+        send_email(
+            employee.user.email,
+            "Asset returned",
+            (
+                f"Hello {employee.full_name},\n\n"
+                f"{asset.asset_name} ({asset.serial_number}) has been "
+                "returned successfully."
+            ),
+        )
     
     return asset
 

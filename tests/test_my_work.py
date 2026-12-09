@@ -160,3 +160,11 @@ def test_employee_can_only_update_status_of_assigned_task(client, db_session):
     assert own_response.json()["data"]["status"] == "IN_PROGRESS"
     assert other_response.status_code == 403
     assert invalid_response.status_code == 400
+
+    on_hold_response = client.patch(
+        f"/tasks/{my_task.id}/status",
+        headers=headers,
+        json={"status": "ON_HOLD"},
+    )
+    assert on_hold_response.status_code == 200, on_hold_response.text
+    assert on_hold_response.json()["data"]["status"] == "ON_HOLD"

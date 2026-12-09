@@ -1,5 +1,8 @@
 from datetime import date, datetime, timedelta, timezone
 
+import pytest
+from fastapi import HTTPException
+
 from app.models.attendance import Attendance
 from app.models.department import Department
 from app.models.employee import Employee
@@ -197,3 +200,6 @@ def test_check_in_and_check_out_update_stored_attendance_status(
     )
     assert summary["attendance_status"] == "HALF_DAY"
     assert "formatted_working_duration" not in summary
+    with pytest.raises(HTTPException) as error:
+        attendance_service.check_in(employee.id, db_session)
+    assert error.value.status_code == 400

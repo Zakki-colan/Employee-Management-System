@@ -79,25 +79,36 @@ def test_employee_receives_automatic_annual_leave_allowances(monkeypatch):
     app.dependency_overrides[get_db] = override_get_db
     try:
         with TestClient(app) as client:
-            leave_date = date.today() + timedelta(days=1)
-            while (
-                leave_date.weekday() != 4
-                or leave_date.year != (leave_date + timedelta(days=3)).year
-            ):
+            leave_date = date(leave_service.local_now().year + 1, 1, 1)
+            while leave_date.weekday() != 4:
                 leave_date += timedelta(days=1)
             holiday_date = leave_date + timedelta(days=3)
             headers = {"Authorization": f"Bearer {token}"}
             with test_session() as db:
                 db.add(Holiday(holiday_date=holiday_date, holiday_name="Test holiday"))
                 db.commit()
+                leave_end_date = leave_date
+                while (
+                    leave_service.calculate_leave_days(
+                        leave_date, leave_end_date, db
+                    )
+                    < 7
+                ):
+                    leave_end_date += timedelta(days=1)
             employee_headers = {"Authorization": f"Bearer {employee_token}"}
             initial = client.get("/leaves/my-leaves", headers=employee_headers)
             assert initial.status_code == 200
             assert initial.json()["data"]["items"] == []
-            assert len(initial.json()["meta"]["leave_balances"]) == 4
+            assert "leave_balances" not in initial.json().get("meta", {})
             paths = client.get("/openapi.json").json()["paths"]
+            assert "/leaves/my-balance" in paths
             assert "/leaves/balances" not in paths
             assert "/leaves/balances/bulk" not in paths
+            initial_balances = client.get(
+                "/leaves/my-balance", headers=employee_headers
+            )
+            assert initial_balances.status_code == 200
+            assert len(initial_balances.json()["data"]) == 4
 
             types = client.get("/leaves/types", headers=employee_headers)
             assert types.status_code == 200
@@ -127,7 +138,7 @@ def test_employee_receives_automatic_annual_leave_allowances(monkeypatch):
 
             application = {
                 "start_date": leave_date.isoformat(),
-                "end_date": holiday_date.isoformat(),
+                "end_date": leave_end_date.isoformat(),
                 "reason": "Personal appointment",
                 "assigned_to_user_id": admin_id,
             }
@@ -149,6 +160,35 @@ def test_employee_receives_automatic_annual_leave_allowances(monkeypatch):
                 headers=employee_headers,
             )
             assert leave_response.status_code == 201
+            assert leave_response.json()["data"]["leave_days"] == 7
+
+            next_start_date = leave_end_date + timedelta(days=1)
+            while next_start_date.weekday() >= 5 or next_start_date == holiday_date:
+                next_start_date += timedelta(days=1)
+            next_end_date = next_start_date
+            with test_session() as db:
+                while (
+                    leave_service.calculate_leave_days(
+                        next_start_date, next_end_date, db
+                    )
+                    < 7
+                ):
+                    next_end_date += timedelta(days=1)
+            second_application = {
+                **application,
+                "start_date": next_start_date.isoformat(),
+                "end_date": next_end_date.isoformat(),
+            }
+            insufficient_balance = client.post(
+                "/leaves/",
+                json={**second_application, "leave_type_id": 2},
+                headers=employee_headers,
+            )
+            assert insufficient_balance.status_code == 400
+            assert (
+                insufficient_balance.json()["message"]
+                == "Insufficient leave balance. Available days: 5"
+            )
 
             for endpoint, auth_headers in (
                 ("/leaves/my-leaves", employee_headers),
@@ -157,18 +197,20 @@ def test_employee_receives_automatic_annual_leave_allowances(monkeypatch):
                 response = client.get(endpoint, headers=auth_headers)
                 assert response.status_code == 200
                 (record,) = response.json()["data"]["items"]
-                assert record["leave_days"] == 1
+                assert record["leave_days"] == 7
 
-            my_leaves = client.get("/leaves/my-leaves", headers=employee_headers)
+            balance_response = client.get(
+                "/leaves/my-balance", headers=employee_headers
+            )
             (balance,) = [
-                row
-                for row in my_leaves.json()["meta"]["leave_balances"]
+                row for row in balance_response.json()["data"]
                 if row["year"] == leave_date.year
                 and row["leave_type"] == "Casual Leave"
             ]
             assert balance["total_days"] == 12
             assert balance["used_days"] == 0
-            assert balance["remaining_days"] == 12
+            assert balance["pending_days"] == 7
+            assert balance["remaining_days"] == 5
 
             leave_id = leave_response.json()["data"]["id"]
             pending = client.get(
@@ -200,15 +242,17 @@ def test_employee_receives_automatic_annual_leave_allowances(monkeypatch):
                     record["id"] for record in history.json()["data"]
                 ] == expected_ids
 
-            my_leaves = client.get("/leaves/my-leaves", headers=employee_headers)
+            balance_response = client.get(
+                "/leaves/my-balance", headers=employee_headers
+            )
             (balance,) = [
-                row
-                for row in my_leaves.json()["meta"]["leave_balances"]
+                row for row in balance_response.json()["data"]
                 if row["year"] == leave_date.year
                 and row["leave_type"] == "Casual Leave"
             ]
-            assert balance["used_days"] == 1
-            assert balance["remaining_days"] == 11
+            assert balance["used_days"] == 7
+            assert balance["pending_days"] == 0
+            assert balance["remaining_days"] == 5
 
             withdrawal_endpoint = f"/leaves/{leave_id}/withdraw"
             monkeypatch.setattr(
@@ -239,14 +283,16 @@ def test_employee_receives_automatic_annual_leave_allowances(monkeypatch):
                 headers=employee_headers,
             )
             assert [record["id"] for record in history.json()["data"]] == [leave_id]
-            my_leaves = client.get("/leaves/my-leaves", headers=employee_headers)
+            balance_response = client.get(
+                "/leaves/my-balance", headers=employee_headers
+            )
             (balance,) = [
-                row
-                for row in my_leaves.json()["meta"]["leave_balances"]
+                row for row in balance_response.json()["data"]
                 if row["year"] == leave_date.year
                 and row["leave_type"] == "Casual Leave"
             ]
             assert balance["used_days"] == 0
+            assert balance["pending_days"] == 0
             assert balance["remaining_days"] == 12
 
             reapplication = client.post(
@@ -255,6 +301,18 @@ def test_employee_receives_automatic_annual_leave_allowances(monkeypatch):
                 headers=employee_headers,
             )
             assert reapplication.status_code == 201
+            rejected = client.patch(
+                f"/leaves/{reapplication.json()['data']['id']}/review",
+                json={"status": "REJECTED"},
+                headers=headers,
+            )
+            assert rejected.status_code == 200
+            after_rejection = client.post(
+                "/leaves/",
+                json={**application, "leave_type_id": 2},
+                headers=employee_headers,
+            )
+            assert after_rejection.status_code == 201
     finally:
         app.dependency_overrides.clear()
         engine.dispose()

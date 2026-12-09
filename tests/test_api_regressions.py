@@ -2,7 +2,16 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
-from app.models import Asset, Attendance, Department, Employee, Leave, Project, User
+from app.models import (
+    Asset,
+    Attendance,
+    Department,
+    Employee,
+    Leave,
+    Project,
+    Task,
+    User,
+)
 from app.models.leave_balance import LeaveBalance
 from app.services import attendance_service
 from app.utils.security import create_access_token, hash_password
@@ -80,6 +89,13 @@ def test_my_attendance_pagination(client, db_session, employee_profile):
         ]
         + [
             Attendance(
+                employee_id=employee_profile.id,
+                date=date(2026, 1, 2),
+                check_in=datetime(2026, 1, 2, 18, tzinfo=timezone.utc),
+                check_out=datetime(2026, 1, 2, 20, tzinfo=timezone.utc),
+                status="PRESENT",
+            ),
+            Attendance(
                 employee_id=other_employee.id,
                 date=date(2026, 1, 4),
                 check_in=datetime(2026, 1, 4, 9, tzinfo=timezone.utc),
@@ -106,6 +122,19 @@ def test_my_attendance_pagination(client, db_session, employee_profile):
     assert first_data["previous_page"] is None
     assert first_data["next_page"] == 2
     assert len(first_data["items"]) == 2
+    assert first_data["items"][0]["date"] == "2026-01-01"
+    assert first_data["items"][1]["date"] == "2026-01-02"
+    assert first_data["items"][1]["employee"] == {
+        "id": employee_profile.id,
+        "name": employee_profile.full_name,
+    }
+    assert len(first_data["items"][1]["sessions"]) == 2
+    assert first_data["items"][1]["total_working_hours"] == "10h 00m"
+    assert all("id" not in session for session in first_data["items"][1]["sessions"])
+    assert all(
+        session["status"] == "PRESENT"
+        for session in first_data["items"][1]["sessions"]
+    )
 
     second_page = client.get(
         "/attendance/my-attendance",
@@ -185,7 +214,16 @@ def test_my_leaves_pagination(client, db_session, employee_profile):
     assert first_response["data"]["previous_page"] is None
     assert first_response["data"]["next_page"] == 2
     assert len(first_response["data"]["items"]) == 2
-    assert first_response["meta"]["leave_balances"]
+    assert "leave_balances" not in first_response.get("meta", {})
+    balances_response = client.get("/leaves/my-balance", headers=headers)
+    assert balances_response.status_code == 200, balances_response.text
+    casual_balance = next(
+        balance
+        for balance in balances_response.json()["data"]
+        if balance["year"] == 2026 and balance["leave_type"] == "Casual Leave"
+    )
+    assert casual_balance["pending_days"] == 3
+    assert casual_balance["remaining_days"] == 9
     assert all(
         leave["employee_id"] == employee_profile.id
         for leave in first_response["data"]["items"]
@@ -359,6 +397,21 @@ def test_same_task_can_be_assigned_to_different_employees(
     assert first_task["assigned_to"] == employee_profile.id
     assert second_task["assigned_to"] == teammate.id
 
+    duplicate = client.post(
+        "/tasks/",
+        headers=headers,
+        json={**payload, "assigned_to": employee_profile.id},
+    )
+    assert duplicate.status_code == 409, duplicate.text
+
+    duplicate_reassignment = client.put(
+        f"/tasks/{second_task['id']}",
+        headers=headers,
+        json={**payload, "assigned_to": employee_profile.id},
+    )
+    assert duplicate_reassignment.status_code == 409, duplicate_reassignment.text
+    assert db_session.get(Task, second_task["id"]).assigned_to == teammate.id
+
 
 def test_refresh_token_rotation_and_logout(client, db_session):
     password = "valid-test-password"
@@ -436,12 +489,18 @@ def test_staff_roles_can_check_in_and_out_with_linked_employee_profile(
 
     check_in = client.post("/attendance/check-in", headers=headers)
     assert check_in.status_code == 201, check_in.text
-    assert check_in.json()["data"]["employee_id"] == employee.id
+    assert check_in.json()["data"]["employee"] == {
+        "id": employee.id,
+        "name": employee.full_name,
+    }
 
     ControlledClock.current += timedelta(seconds=1)
     check_out = client.post("/attendance/check-out", headers=headers)
     assert check_out.status_code == 200, check_out.text
-    assert check_out.json()["data"]["employee_id"] == employee.id
+    assert check_out.json()["data"]["employee"] == {
+        "id": employee.id,
+        "name": employee.full_name,
+    }
 
 
 def test_attendance_reports_missing_employee_profile(client, db_session):

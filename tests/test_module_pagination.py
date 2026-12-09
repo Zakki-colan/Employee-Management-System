@@ -2,6 +2,7 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 
 from app.models import (
+    Asset,
     Attendance,
     Department,
     Employee,
@@ -53,8 +54,19 @@ def test_paginated_module_lists_serialize_orm_items(client, db_session):
     )
     db_session.add_all([employee, project])
     db_session.flush()
+    asset = Asset(
+        asset_name="Pagination Asset",
+        asset_type="MOBILE",
+        serial_number="PAG-ASSET-001",
+        purchase_date=date(2026, 1, 1),
+        purchase_price=Decimal("1000.00"),
+        description="Pagination test asset",
+        status="ASSIGNED",
+        employee_id=employee.id,
+    )
     db_session.add_all(
         [
+            asset,
             Attendance(
                 employee_id=employee.id,
                 date=date(2026, 1, 2),
@@ -96,7 +108,16 @@ def test_paginated_module_lists_serialize_orm_items(client, db_session):
 
     headers = _authorization_header(admin)
     endpoints = (
-        ("/attendance/", "employee_id", employee.id),
+        (
+            "/assets/",
+            "employee",
+            {"id": employee.id, "name": employee.full_name},
+        ),
+        (
+            "/attendance/",
+            "employee",
+            {"id": employee.id, "name": employee.full_name},
+        ),
         ("/projects/", "project_name", "Pagination Project"),
         ("/tasks/", "task_name", "Pagination Task"),
         ("/leaves/", "reason", "Pagination test"),
@@ -113,6 +134,16 @@ def test_paginated_module_lists_serialize_orm_items(client, db_session):
         assert data["total"] == 1
         assert len(data["items"]) == 1
         assert data["items"][0][field] == expected
+
+    asset_response = client.get(
+        f"/assets/{asset.id}",
+        headers=headers,
+    )
+    assert asset_response.status_code == 200, asset_response.text
+    assert asset_response.json()["data"]["employee"] == {
+        "id": employee.id,
+        "name": employee.full_name,
+    }
 
     expense_response = client.get(
         "/expenses/",
@@ -154,5 +185,5 @@ def test_attendance_check_in_returns_attendance_item(client, db_session):
 
     assert response.status_code == 201, response.text
     data = response.json()["data"]
-    assert data["employee_id"] == employee.id
+    assert data["employee"] == {"id": employee.id, "name": employee.full_name}
     assert data["status"] == "PRESENT"
