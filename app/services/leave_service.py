@@ -11,7 +11,12 @@ from app.models.leave_balance import LeaveBalance
 from app.models.leave_type import LeaveType
 from app.models.notification import Notification
 from app.models.user import User
-from app.schemas.leave import LeaveCreate, LeaveDecision, LeaveStatus
+from app.schemas.leave import (
+    HalfDaySessionSelection,
+    LeaveCreate,
+    LeaveDecision,
+    LeaveStatus,
+)
 from app.services.attendance_service import local_now
 
 LEAVE_APPROVER_ROLES = {
@@ -28,6 +33,7 @@ DEFAULT_LEAVE_DAYS = {
     "Emergency Leave": 8,
     "Sick Leave": 5,
 }
+RETROSPECTIVE_LEAVE_LIMIT_DAYS = 20
 
 
 def leave_type_for_balance(leave_type: str) -> str:
@@ -144,17 +150,35 @@ def apply_leave(employee_id: int, data: LeaveCreate, db: Session):
     if leave_type_name is None:
         raise InvalidLeaveType(available_types)
 
+    earliest_application_date = local_now().date() - timedelta(
+        days=RETROSPECTIVE_LEAVE_LIMIT_DAYS
+    )
+    if data.start_date < earliest_application_date:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Leave applications must be submitted within "
+                f"{RETROSPECTIVE_LEAVE_LIMIT_DAYS} days of the leave start date"
+            ),
+        )
+
+    half_day_session = (
+        None
+        if data.half_day_session == HalfDaySessionSelection.FULL_DAY
+        else int(data.half_day_session)
+    )
+
     overlapping_leaves = db.query(Leave.id).filter(
         Leave.employee_id == employee_id,
         Leave.start_date <= data.end_date,
         Leave.end_date >= data.start_date,
         Leave.status.in_(["PENDING", "ACCEPTED"]),
     )
-    if data.half_day_session is not None:
+    if half_day_session is not None:
         overlapping_leaves = overlapping_leaves.filter(
             or_(
                 Leave.half_day_session.is_(None),
-                Leave.half_day_session == data.half_day_session,
+                Leave.half_day_session == half_day_session,
             )
         )
 
@@ -176,7 +200,7 @@ def apply_leave(employee_id: int, data: LeaveCreate, db: Session):
             status_code=400, detail="Selected dates do not contain any working days"
         )
 
-    if data.half_day_session is not None:
+    if half_day_session is not None:
         leave_days = 0.5
 
     balance_type = leave_type_for_balance(leave_type_name)
@@ -199,7 +223,7 @@ def apply_leave(employee_id: int, data: LeaveCreate, db: Session):
         end_date=data.end_date,
         reason=data.reason,
         leave_days=leave_days,
-        half_day_session=data.half_day_session,
+        half_day_session=half_day_session,
         status="PENDING",
         assigned_to_user_id=data.assigned_to_user_id,
         approved_by=None,
@@ -226,8 +250,8 @@ def apply_leave(employee_id: int, data: LeaveCreate, db: Session):
     return leave
 
 
-def get_employee_leaves(
-    employee_id: int, db: Session, *, status: LeaveStatus | None = None
+def _employee_leaves_query(
+    employee_id: int, db: Session, status: LeaveStatus | None = None
 ):
     query = (
         db.query(Leave)
@@ -236,7 +260,29 @@ def get_employee_leaves(
     )
     if status is not None:
         query = query.filter(Leave.status == status)
-    return query.order_by(Leave.created_at.desc(), Leave.id.desc()).all()
+    return query
+
+
+def get_employee_leaves(
+    employee_id: int, db: Session, *, status: LeaveStatus | None = None
+):
+    return _employee_leaves_query(employee_id, db, status).order_by(
+        Leave.created_at.desc(), Leave.id.desc()
+    ).all()
+
+
+def get_employee_leaves_paginated(
+    employee_id: int, db: Session, *, page: int = 1, page_size: int = 10
+):
+    query = _employee_leaves_query(employee_id, db)
+    total = query.count()
+    leaves = (
+        query.order_by(Leave.created_at.desc(), Leave.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
+    return leaves, total
 
 
 def get_employee_leave_balances(

@@ -1,6 +1,5 @@
 from fastapi import HTTPException
 from sqlalchemy.orm import Query, Session
-
 from app.models.notification import Notification
 from app.models.user import User
 from app.schemas.notification import NotificationCreate

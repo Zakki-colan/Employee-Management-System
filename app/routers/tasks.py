@@ -55,6 +55,8 @@ def get_all_tasks(db:Annotated[Session, Depends(get_db)], admin: Annotated[User,
 def get_my_tasks(
     db: Annotated[Session, Depends(get_db)],
     current_user: Annotated[User, Depends(get_current_user)],
+    page: int = Query(1, ge=1),
+    page_size: int = Query(10, ge=1, le=100),
 ):
     if current_user.employee is None:
         raise HTTPException(
@@ -63,14 +65,24 @@ def get_my_tasks(
         )
 
     tasks = task_service.get_my_tasks(current_user.employee.id, db)
-    data = [
-        TaskResponse.model_validate(task).model_dump(mode="json")
-        for task in tasks
-    ]
+    total = len(tasks)
+    total_pages = (total + page_size - 1) // page_size
+    start = (page - 1) * page_size
+    task_data = TaskPaginatedResponse.model_validate(
+        {
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+            "total_pages": total_pages,
+            "next_page": page + 1 if page < total_pages else None,
+            "previous_page": page - 1 if page > 1 else None,
+            "items": tasks[start : start + page_size],
+        }
+    ).model_dump(mode="json")
 
     return success_response(
         message="My tasks retrieved successfully",
-        data=data,
+        data=task_data,
         status_code=status.HTTP_200_OK,
     )
 

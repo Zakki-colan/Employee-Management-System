@@ -43,6 +43,8 @@ def get_all_assets(
 def get_my_assets(
     db: Annotated[Session, Depends(get_db)],
     current_user: Annotated[User, Depends(get_current_user)],
+    page: int = Query(1, ge=1),
+    page_size: int = Query(10, ge=1, le=100),
 ):
     if current_user.employee is None:
         raise HTTPException(
@@ -51,11 +53,20 @@ def get_my_assets(
         )
 
     assets = asset_service.get_my_asset(current_user.employee.id, db)
-
-    asset_data = [
-        AssetResponse.model_validate(asset).model_dump(mode="json")
-        for asset in assets
-    ]
+    total = len(assets)
+    total_pages = (total + page_size - 1) // page_size
+    start = (page - 1) * page_size
+    asset_data = AssetPaginatedResponse.model_validate(
+        {
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+            "total_pages": total_pages,
+            "next_page": page + 1 if page < total_pages else None,
+            "previous_page": page - 1 if page > 1 else None,
+            "items": assets[start : start + page_size],
+        }
+    ).model_dump(mode="json")
 
     return success_response(
         message="My assets retrieved successfully",

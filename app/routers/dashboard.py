@@ -11,6 +11,7 @@ from app.models.department import Department
 from app.models.employee import Employee
 from app.models.leave import Leave
 from app.models.user import User
+from app.services.attendance_service import get_daily_attendance_summary, local_now
 from app.utils.response import success_response
 
 router = APIRouter()
@@ -18,18 +19,40 @@ router = APIRouter()
 
 def _get_admin_dashboard(db: Session, _current_user: User):
     total_employees = db.query(Employee).count()
+    active_employees = (
+        db.query(Employee).filter(Employee.is_active.is_(True)).count()
+    )
     total_departments = db.query(Department).count()
     total_leaves = db.query(Leave).count()
 
     pending_leaves = db.query(Leave).filter(Leave.status == "PENDING").count()
+    approved_leaves = (
+        db.query(Leave).filter(Leave.status.in_(("APPROVED", "ACCEPTED"))).count()
+    )
+    rejected_leaves = db.query(Leave).filter(Leave.status == "REJECTED").count()
     total_attendance = db.query(Attendance).count()
+    today = local_now().date()
+    today_attendance = db.query(Attendance).filter(Attendance.date == today)
+    ongoing_check_ins = (
+        db.query(Attendance).filter(Attendance.check_out.is_(None)).count()
+    )
 
     dashboard_data = {
         "total_employees": total_employees,
+        "active_employees": active_employees,
+        "inactive_employees": total_employees - active_employees,
         "total_departments": total_departments,
         "total_leaves": total_leaves,
         "pending_leaves": pending_leaves,
+        "approved_leaves": approved_leaves,
+        "rejected_leaves": rejected_leaves,
         "total_attendance_records": total_attendance,
+        "attendance_date": today.isoformat(),
+        "today_attendance_records": today_attendance.count(),
+        "employees_attended_today": today_attendance.with_entities(
+            Attendance.employee_id
+        ).distinct().count(),
+        "ongoing_check_ins": ongoing_check_ins,
     }
 
     return success_response(
@@ -61,9 +84,26 @@ def _get_employee_dashboard(db: Session, current_user: User):
                     "pending_leaves": 0,
                     "approved_leaves": 0,
                 },
+                "today_attendance": None,
+                "upcoming_leave": None,
             },
             status_code=status.HTTP_200_OK,
         )
+
+    now = local_now()
+    today_attendance = get_daily_attendance_summary(
+        employee.id, now.date(), db, now
+    )
+    upcoming_leave = (
+        db.query(Leave)
+        .filter(
+            Leave.employee_id == employee.id,
+            Leave.end_date >= now.date(),
+            Leave.status.in_(("PENDING", "APPROVED", "ACCEPTED")),
+        )
+        .order_by(Leave.start_date.asc(), Leave.id.asc())
+        .first()
+    )
 
     total_attendance = (
         db.query(Attendance).filter(Attendance.employee_id == employee.id).count()
@@ -76,7 +116,10 @@ def _get_employee_dashboard(db: Session, current_user: User):
     )
     approved_leaves = (
         db.query(Leave)
-        .filter(Leave.employee_id == employee.id, Leave.status == "APPROVED")
+        .filter(
+            Leave.employee_id == employee.id,
+            Leave.status.in_(("APPROVED", "ACCEPTED")),
+        )
         .count()
     )
 
@@ -101,6 +144,19 @@ def _get_employee_dashboard(db: Session, current_user: User):
             "pending_leaves": pending_leaves,
             "approved_leaves": approved_leaves,
         },
+        "today_attendance": today_attendance,
+        "upcoming_leave": (
+            {
+                "id": upcoming_leave.id,
+                "leave_type": upcoming_leave.leave_type,
+                "start_date": upcoming_leave.start_date,
+                "end_date": upcoming_leave.end_date,
+                "leave_days": upcoming_leave.leave_days,
+                "status": upcoming_leave.status,
+            }
+            if upcoming_leave
+            else None
+        ),
     }
 
     return success_response(

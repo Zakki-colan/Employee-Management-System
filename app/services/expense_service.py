@@ -84,7 +84,7 @@ def create_expense(employee_id: int, user_id: int, data: ExpenseCreate, db: Sess
     return expense
 
 def get_employee_expenses(employee_id: int, db: Session):
-    return(db.query(Expense).filter(Expense.employee_id == employee_id).order_by(Expense.created_at.desc(), Expense.id.desc()).all())
+    return db.query(Expense).filter(Expense.employee_id == employee_id).order_by(Expense.id).all()
 
 def get_all_expenses(db:Session, page: int = 1, page_size: int = 15):
     
@@ -122,15 +122,17 @@ def review_expense( expense_id: int, data: ExpenseDecision, reviewer_id: int, db
     expense.status = data.status
     expense.reviewed_by_user_id = reviewer_id
     expense.reviewed_at = datetime.now(timezone.utc)
-    
+
     if data.status == "REJECTED":
         assert data.rejection_reason is not None
         expense.rejection_reason = data.rejection_reason.strip()
-        
-        db.commit()
-        db.refresh(expense)
-        
-        return expense
+    else:
+        expense.rejection_reason = None
+
+    db.commit()
+    db.refresh(expense)
+
+    return expense
     
 def mark_expense_paid(expense_id: int, db: Session):
     

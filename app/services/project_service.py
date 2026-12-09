@@ -35,13 +35,14 @@ def get_all_project(db: sqlalchemy.orm.Session, page: int = 1, page_size: int = 
     return projects
 
 def get_my_projects(employee_id: int, db: sqlalchemy.orm.Session):
+    
     return (
         db.query(Project)
-        .filter(Project.employees.any(Employee.id == employee_id))
+        .join(Project.employees)
+        .filter(Employee.id == employee_id)
         .order_by(Project.id)
         .all()
     )
-
 def get_project_by_id(project_id:int, db: sqlalchemy.orm.Session):
     
     project = db.query(Project).filter(

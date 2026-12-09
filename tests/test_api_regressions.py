@@ -54,6 +54,166 @@ def test_asset_pagination(client, db_session):
     assert data["items"][0]["asset_name"] == "Test Laptop"
 
 
+def test_my_attendance_pagination(client, db_session, employee_profile):
+    other_user = create_user(db_session, "OtherEmployee")
+    other_employee = Employee(
+        full_name="Other Employee",
+        phone="9876543211",
+        hire_date=date(2026, 1, 1),
+        position="Junior",
+        salary=50000,
+        user_id=other_user.id,
+        department_id=employee_profile.department_id,
+    )
+    db_session.add(other_employee)
+    db_session.flush()
+    db_session.add_all(
+        [
+            Attendance(
+                employee_id=employee_profile.id,
+                date=date(2026, 1, day),
+                check_in=datetime(2026, 1, day, 9, tzinfo=timezone.utc),
+                check_out=datetime(2026, 1, day, 17, tzinfo=timezone.utc),
+                status="PRESENT",
+            )
+            for day in (1, 2, 3)
+        ]
+        + [
+            Attendance(
+                employee_id=other_employee.id,
+                date=date(2026, 1, 4),
+                check_in=datetime(2026, 1, 4, 9, tzinfo=timezone.utc),
+                check_out=datetime(2026, 1, 4, 17, tzinfo=timezone.utc),
+                status="PRESENT",
+            )
+        ]
+    )
+    db_session.commit()
+    headers = authorization(employee_profile.user)
+
+    first_page = client.get(
+        "/attendance/my-attendance",
+        params={"page": 1, "page_size": 2},
+        headers=headers,
+    )
+
+    assert first_page.status_code == 200, first_page.text
+    first_data = first_page.json()["data"]
+    assert first_data["total"] == 3
+    assert first_data["page"] == 1
+    assert first_data["page_size"] == 2
+    assert first_data["total_pages"] == 2
+    assert first_data["previous_page"] is None
+    assert first_data["next_page"] == 2
+    assert len(first_data["items"]) == 2
+
+    second_page = client.get(
+        "/attendance/my-attendance",
+        params={"page": 2, "page_size": 2},
+        headers=headers,
+    )
+
+    assert second_page.status_code == 200, second_page.text
+    second_data = second_page.json()["data"]
+    assert second_data["previous_page"] == 1
+    assert second_data["next_page"] is None
+    assert len(second_data["items"]) == 1
+    assert client.get(
+        "/attendance/my-attendance",
+        params={"page": 0},
+        headers=headers,
+    ).status_code == 400
+    assert client.get(
+        "/attendance/my-attendance",
+        params={"page_size": 101},
+        headers=headers,
+    ).status_code == 400
+
+
+def test_my_leaves_pagination(client, db_session, employee_profile):
+    other_user = create_user(db_session, "OtherLeaveEmployee")
+    other_employee = Employee(
+        full_name="Other Leave Employee",
+        phone="9876543212",
+        hire_date=date(2026, 1, 1),
+        position="Junior",
+        salary=50000,
+        user_id=other_user.id,
+        department_id=employee_profile.department_id,
+    )
+    db_session.add(other_employee)
+    db_session.flush()
+    db_session.add_all(
+        [
+            Leave(
+                employee_id=employee_profile.id,
+                leave_type_id=2,
+                start_date=date(2026, 1, day),
+                end_date=date(2026, 1, day),
+                leave_days=1,
+                status="PENDING",
+            )
+            for day in (1, 2, 3)
+        ]
+        + [
+            Leave(
+                employee_id=other_employee.id,
+                leave_type_id=2,
+                start_date=date(2026, 1, 4),
+                end_date=date(2026, 1, 4),
+                leave_days=1,
+                status="PENDING",
+            )
+        ]
+    )
+    db_session.commit()
+    headers = authorization(employee_profile.user)
+
+    first_page = client.get(
+        "/leaves/my-leaves",
+        params={"page": 1, "page_size": 2},
+        headers=headers,
+    )
+
+    assert first_page.status_code == 200, first_page.text
+    first_response = first_page.json()
+    assert "total" not in first_response
+    assert first_response["data"]["total"] == 3
+    assert first_response["data"]["page"] == 1
+    assert first_response["data"]["page_size"] == 2
+    assert first_response["data"]["total_pages"] == 2
+    assert first_response["data"]["previous_page"] is None
+    assert first_response["data"]["next_page"] == 2
+    assert len(first_response["data"]["items"]) == 2
+    assert first_response["meta"]["leave_balances"]
+    assert all(
+        leave["employee_id"] == employee_profile.id
+        for leave in first_response["data"]["items"]
+    )
+
+    second_page = client.get(
+        "/leaves/my-leaves",
+        params={"page": 2, "page_size": 2},
+        headers=headers,
+    )
+
+    assert second_page.status_code == 200, second_page.text
+    second_response = second_page.json()
+    assert second_response["data"]["previous_page"] == 1
+    assert second_response["data"]["next_page"] is None
+    assert len(second_response["data"]["items"]) == 1
+    assert client.get(
+        "/leaves/my-leaves",
+        params={"page": 0},
+        headers=headers,
+    ).status_code == 400
+    assert client.get(
+        "/leaves/my-leaves",
+        params={"page_size": 101},
+        headers=headers,
+    ).status_code == 400
+
+
 @pytest.fixture
 def employee_profile(db_session):
     department = Department(name="Engineering")
@@ -432,7 +592,11 @@ def test_half_day_leave_sessions_and_balances(client, db_session, employee_profi
     options = client.get("/leaves/types", headers=employee).json()["meta"][
         "half_day_sessions"
     ]
-    assert options == [{"id": 1, "name": "Session 1"}, {"id": 2, "name": "Session 2"}]
+    assert options == [
+        {"id": 0, "name": "Full day"},
+        {"id": 1, "name": "Session 1"},
+        {"id": 2, "name": "Session 2"},
+    ]
 
     day = date.today() + timedelta(days=1)
     while day.weekday() != 0:
@@ -513,7 +677,12 @@ def test_half_day_leave_sessions_and_balances(client, db_session, employee_profi
     assert apply(half_day_session=1).status_code == 201
 
     full_day = (day + timedelta(days=1)).isoformat()
-    assert apply(start_date=full_day, end_date=full_day).status_code == 201
+    full_day_response = apply(
+        half_day_session=0, start_date=full_day, end_date=full_day
+    )
+    assert full_day_response.status_code == 201
+    assert full_day_response.json()["data"]["half_day_session"] is None
+    assert full_day_response.json()["data"]["leave_days"] == 1
     assert (
         apply(half_day_session=2, start_date=full_day, end_date=full_day).status_code
         == 400
@@ -537,6 +706,10 @@ def test_leave_history_swagger_keeps_status_dropdown(client):
     docs = client.get("/docs")
     assert docs.status_code == 200
     assert f"#operations-Leaves-{operation['operationId']}" in docs.text
+    assert 'id="leave-session-selection"' in docs.text
+    assert "<option value=\"0\">Full day</option>" in docs.text
+    assert "Half day - Session 1" in docs.text
+    assert "Half day - Session 2" in docs.text
     assert client.get("/docs/oauth2-redirect").status_code == 200
 
 
@@ -544,8 +717,12 @@ def test_leave_application_swagger_example_shows_approver_id(client):
     operation = client.get("/openapi.json").json()["paths"]["/leaves/"]["post"]
     request = operation["requestBody"]["content"]["application/json"]
     assert request["example"]["assigned_to_user_id"] == 3
-    assert request["example"]["half_day_session"] == 1
+    assert "half_day_session" not in request["example"]
     assert "examples" not in request
+    schemas = client.get("/openapi.json").json()["components"]["schemas"]
+    leave_schema = schemas["LeaveCreate"]["properties"]["half_day_session"]
+    selection_schema = schemas[leave_schema["$ref"].rsplit("/", 1)[-1]]
+    assert selection_schema["enum"] == [0, 1, 2]
 
 
 @pytest.mark.parametrize(
@@ -756,7 +933,10 @@ def test_leave_history_is_scoped_to_the_signed_in_employee(
             ]
         my_leaves = client.get("/leaves/my-leaves", headers=auth)
         assert my_leaves.status_code == 200, my_leaves.text
-        assert [leave["employee_id"] for leave in my_leaves.json()["data"]] == [
+        assert [
+            leave["employee_id"]
+            for leave in my_leaves.json()["data"]["items"]
+        ] == [
             employee.id
         ]
         assert client.get("/leaves/", headers=auth).status_code == 403

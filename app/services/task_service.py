@@ -58,12 +58,8 @@ def get_all_tasks(db:Session, page: int = 1, page_size: int = 15):
     return tasks
 
 def get_my_tasks(employee_id: int, db: Session):
-    return (
-        db.query(Task)
-        .filter(Task.assigned_to == employee_id)
-        .order_by(Task.due_date, Task.id)
-        .all()
-    )
+        return db.query(Task).filter(Task.assigned_to == employee_id).order_by(Task.id).all()
+
 
 def get_task_by_id(task_id: int, db:Session):
     task = db.query(Task).filter(Task.id == task_id).first()

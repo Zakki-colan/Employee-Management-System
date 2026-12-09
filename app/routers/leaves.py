@@ -35,7 +35,6 @@ router = APIRouter()
                         "start_date": "2026-12-01",
                         "end_date": "2026-12-01",
                         "reason": "Personal work",
-                        "half_day_session": 1,
                         "assigned_to_user_id": 3,
                     }
                 }
@@ -99,6 +98,7 @@ def get_leave_types(
         ],
         meta={
             "half_day_sessions": [
+                {"id": 0, "name": "Full day"},
                 {"id": 1, "name": "Session 1"},
                 {"id": 2, "name": "Session 2"},
             ]
@@ -151,13 +151,33 @@ def get_leave_history(
 def get_my_leaves(
     db: Annotated[Session, Depends(get_db)],
     current_user: Annotated[User, Depends(get_current_user)],
+    page: int = Query(1, ge=1),
+    page_size: int = Query(10, ge=1, le=100),
 ):
     if not current_user.employee:
         raise HTTPException(status_code=400, detail="Employee profile not found")
     employee_id = current_user.employee.id
-    leaves = leave_service.get_employee_leaves(employee_id, db)
-    leave_data = serialize_leave_records(leaves, db)
-    balances = leave_service.get_employee_leave_balances(employee_id, leaves, db)
+    all_leaves = leave_service.get_employee_leaves(employee_id, db)
+    leaves, total = leave_service.get_employee_leaves_paginated(
+        employee_id, db, page=page, page_size=page_size
+    )
+    total_pages = (total + page_size - 1) // page_size
+    leave_data = LeavePaginatedResponse.model_validate(
+        {
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+            "total_pages": total_pages,
+            "next_page": page + 1 if page < total_pages else None,
+            "previous_page": (
+                min(page - 1, total_pages) if page > 1 and total_pages else None
+            ),
+            "items": serialize_leave_records(leaves, db),
+        }
+    ).model_dump(mode="json")
+    balances = leave_service.get_employee_leave_balances(
+        employee_id, all_leaves, db
+    )
 
     return success_response(
         message="Your leave records retrieved successfully",

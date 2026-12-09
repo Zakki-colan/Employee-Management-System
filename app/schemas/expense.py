@@ -42,6 +42,7 @@ class ExpenseResponse(BaseModel):
     
     id: int
     employee_id: int
+    employee_name: str
     category:str
     amount: Decimal
     currency: str
@@ -50,7 +51,7 @@ class ExpenseResponse(BaseModel):
     receipt_url: str | None
     status: str
     assigned_to_user_id: int
-    reviewed_by_user_id: int | None
+    # reviewed_by_user_id: int | None
     rejection_reason: str | None
     created_at: datetime | None
     reviewed_at: datetime | None

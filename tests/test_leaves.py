@@ -1,13 +1,15 @@
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from uuid import uuid4
 
 from app.models import Department, Employee, Leave, User
 from app.models.holiday import Holiday
 from app.models.leave_type import LeaveType
+from app.services import leave_service
 from app.utils.security import create_access_token
 
 
-def test_apply_leave(client, db_session):
+def test_apply_leave(client, db_session, monkeypatch):
+    monkeypatch.setattr(leave_service, "local_now", lambda: datetime(2026, 12, 9, 12))
     unique = uuid4().hex
     user = User(
         username=f"leave-{unique}",
@@ -62,6 +64,45 @@ def test_apply_leave(client, db_session):
         assert response.status_code == 201
         assert response.json()["data"]["employee_id"] == employee.id
         assert response.json()["data"]["status"] == "PENDING"
+
+        retrospective_leave = {
+            "leave_type_id": db_session.query(LeaveType.id)
+            .filter_by(name="Casual Leave")
+            .scalar(),
+            "start_date": "2026-12-07",
+            "end_date": "2026-12-07",
+            "reason": "Unexpected illness",
+            "assigned_to_user_id": approver.id,
+        }
+        within_deadline = client.post(
+            "/leaves/",
+            json=retrospective_leave,
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert within_deadline.status_code == 201, within_deadline.text
+
+        deadline_date = client.post(
+            "/leaves/",
+            json={
+                **retrospective_leave,
+                "start_date": "2026-11-19",
+                "end_date": "2026-11-19",
+            },
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert deadline_date.status_code == 201, deadline_date.text
+
+        past_deadline = client.post(
+            "/leaves/",
+            json={
+                **retrospective_leave,
+                "start_date": "2026-11-18",
+                "end_date": "2026-11-18",
+            },
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert past_deadline.status_code == 400
+        assert "within 20 days" in past_deadline.json()["message"]
     finally:
         db_session.rollback()
         db_session.query(Leave).filter(Leave.employee_id == employee.id).delete(

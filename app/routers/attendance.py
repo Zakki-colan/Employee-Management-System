@@ -70,18 +70,35 @@ def check_out(
 def get_my_attendance(
     db: Annotated[Session, Depends(get_db)],
     current_user: Annotated[User, Depends(get_current_user)],
+    page: int = Query(1, ge=1),
+    page_size: int = Query(10, ge=1, le=100),
 ):
     employee_id = get_employee_id(current_user)
 
     attendances = attendance_service.get_all_attendance(
         db,
         employee_id=employee_id,
+        page=page,
+        page_size=page_size,
     )
 
-    attendance_data = [
-        AttendanceResponse.model_validate(attendance).model_dump(mode="json")
-        for attendance in attendances
-    ]
+    total = db.query(Attendance).filter(
+        Attendance.employee_id == employee_id
+    ).count()
+    total_pages = (total + page_size - 1) // page_size
+    attendance_data = AttendancePaginatedResponse.model_validate(
+        {
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+            "total_pages": total_pages,
+            "next_page": page + 1 if page < total_pages else None,
+            "previous_page": (
+                min(page - 1, total_pages) if page > 1 and total_pages else None
+            ),
+            "items": attendances,
+        }
+    ).model_dump(mode="json")
 
     return success_response(
         message="Your attendance records retrieved successfully",

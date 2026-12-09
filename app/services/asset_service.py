@@ -42,7 +42,7 @@ def get_all_assets(
 
 
 def get_my_asset(employee_id: int, db: Session):
-    return( db.query(Asset).filter(Asset.employee_id == employee_id).order_by(Asset.id).all())
+    return db.query(Asset).filter(Asset.employee_id == employee_id).order_by(Asset.id).all()
 
 def create_asset(data: AssetCreate, db:Session):
     existing_asset = ( db.query(Asset).filter(Asset.serial_number == data.serial_number).first())

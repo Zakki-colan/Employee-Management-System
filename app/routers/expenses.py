@@ -85,6 +85,8 @@ def create_expense(
 def get_my_expenses(
     db: Annotated[Session, Depends(get_db)],
     current_user: Annotated[User, Depends(get_current_user)],
+    page: int = Query(1, ge=1),
+    page_size: int = Query(10, ge=1, le=100),
 ):
 
     if current_user.employee is None:
@@ -96,6 +98,21 @@ def get_my_expenses(
     expenses = expense_service.get_employee_expenses(
         current_user.employee.id, db
     )
+    
+    total = len(expenses)
+    total_pages = (total + page_size - 1) // page_size
+    start = (page - 1) * page_size
+    asset_data = ExpensePaginatedResponse.model_validate(
+        {
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+            "total_pages": total_pages,
+            "next_page": page + 1 if page < total_pages else None,
+            "previous_page": page - 1 if page > 1 else None,
+            "items": expenses[start : start + page_size],
+        }
+        ).model_dump(mode="json")
 
     return success_response(
         message="Your expenses retrieved successfully",

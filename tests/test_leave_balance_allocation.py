@@ -93,7 +93,7 @@ def test_employee_receives_automatic_annual_leave_allowances(monkeypatch):
             employee_headers = {"Authorization": f"Bearer {employee_token}"}
             initial = client.get("/leaves/my-leaves", headers=employee_headers)
             assert initial.status_code == 200
-            assert initial.json()["data"] == []
+            assert initial.json()["data"]["items"] == []
             assert len(initial.json()["meta"]["leave_balances"]) == 4
             paths = client.get("/openapi.json").json()["paths"]
             assert "/leaves/balances" not in paths
@@ -156,7 +156,7 @@ def test_employee_receives_automatic_annual_leave_allowances(monkeypatch):
             ):
                 response = client.get(endpoint, headers=auth_headers)
                 assert response.status_code == 200
-                (record,) = response.json()["data"]
+                (record,) = response.json()["data"]["items"]
                 assert record["leave_days"] == 1
 
             my_leaves = client.get("/leaves/my-leaves", headers=employee_headers)

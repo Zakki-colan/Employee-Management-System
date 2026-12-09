@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from decimal import Decimal
 from sqlalchemy import (Date, DateTime, ForeignKey, Integer, Numeric, String, Text, func,)
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.databased import Base
 
 class Expense(Base):
@@ -22,3 +22,9 @@ class Expense(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     paid_at: Mapped[datetime | None] = mapped_column("payed_at", DateTime(timezone=True), nullable=True)
+
+    employee = relationship("Employee", back_populates="expenses")
+
+    @property
+    def employee_name(self) -> str:
+        return self.employee.full_name

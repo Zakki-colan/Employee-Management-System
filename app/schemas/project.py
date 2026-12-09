@@ -67,7 +67,7 @@ class ProjectResponse(BaseModel):
     description: str | None
     start_date: date
     deadline: date
-    status: str
+    # status: str
     created_by: int
     employees: list[ProjectEmployeeResponse]
 

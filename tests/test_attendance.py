@@ -1,4 +1,4 @@
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from app.models.attendance import Attendance
 from app.models.department import Department
@@ -103,3 +103,97 @@ def test_session_seconds_are_added_as_integer_seconds():
     )
 
     assert session_seconds(attendance) == 3 * 3600 + 20 * 60
+
+
+def test_attendance_summaries_omit_decimal_hours(db_session):
+    from app.services.attendance_service import (
+        get_daily_attendance_summary,
+        get_monthly_attendance_summary,
+    )
+
+    daily_summary = get_daily_attendance_summary(
+        employee_id=1,
+        attendance_date=date(2026, 1, 2),
+        db=db_session,
+    )
+    monthly_summary = get_monthly_attendance_summary(
+        employee_id=1,
+        year=2026,
+        month=1,
+        db=db_session,
+    )
+
+    assert "total_hours_decimal" not in daily_summary
+    assert "total_hours_decimal" not in monthly_summary
+
+
+def test_attendance_status_uses_local_check_in_time_and_work_duration():
+    from app.services.attendance_service import calculate_attendance_status
+
+    assert (
+        calculate_attendance_status(datetime(2026, 1, 2, 3, 30, tzinfo=timezone.utc))
+        == "PRESENT"
+    )
+    assert (
+        calculate_attendance_status(datetime(2026, 1, 2, 3, 31, tzinfo=timezone.utc))
+        == "LATE"
+    )
+    assert (
+        calculate_attendance_status(
+            datetime(2026, 1, 2, 3, 31, tzinfo=timezone.utc),
+            working_seconds=4 * 3600 - 1,
+        )
+        == "HALF_DAY"
+    )
+    assert (
+        calculate_attendance_status(
+            datetime(2026, 1, 2, 3, 31, tzinfo=timezone.utc),
+            working_seconds=4 * 3600,
+        )
+        == "LATE"
+    )
+
+
+def test_check_in_and_check_out_update_stored_attendance_status(
+    db_session, monkeypatch
+):
+    from app.services import attendance_service
+
+    department = Department(name="Attendance")
+    user = User(
+        username="attendance-status-employee",
+        email="attendance-status-employee@example.com",
+        hashed_password="test-hash",
+        role="EMPLOYEE",
+    )
+    db_session.add_all([department, user])
+    db_session.flush()
+
+    employee = Employee(
+        full_name="Attendance Status Employee",
+        phone="9876543212",
+        hire_date=date(2026, 1, 1),
+        position="Developer",
+        salary=50000,
+        department_id=department.id,
+        user_id=user.id,
+    )
+    db_session.add(employee)
+    db_session.commit()
+
+    check_in_time = datetime(2026, 1, 2, 3, 31, tzinfo=timezone.utc)
+    monkeypatch.setattr(attendance_service, "utc_now", lambda: check_in_time)
+
+    attendance = attendance_service.check_in(employee.id, db_session)
+    assert attendance.status == "LATE"
+
+    check_out_time = check_in_time + timedelta(hours=3, minutes=59)
+    monkeypatch.setattr(attendance_service, "utc_now", lambda: check_out_time)
+
+    attendance = attendance_service.check_out(employee.id, db_session)
+    assert attendance.status == "HALF_DAY"
+    summary = attendance_service.get_daily_attendance_summary(
+        employee.id, date(2026, 1, 2), db_session, check_out_time
+    )
+    assert summary["attendance_status"] == "HALF_DAY"
+    assert "formatted_working_duration" not in summary

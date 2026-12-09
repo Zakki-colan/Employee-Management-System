@@ -39,3 +39,5 @@ class Employee(Base):
     projects = relationship( "Project", secondary="project_employees", back_populates="employees", )
     
     assets = relationship("Asset", back_populates="employee")
+
+    expenses = relationship("Expense", back_populates="employee")

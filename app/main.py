@@ -92,10 +92,116 @@ async def swagger_docs(request: Request):
       ) {
         display: none;
       }
+      .leave-session-dropdown {
+        align-items: center;
+        display: flex;
+        gap: 0.75rem;
+        margin: 0.75rem 0;
+      }
+      .leave-session-dropdown select {
+        min-width: 12rem;
+        padding: 0.4rem;
+      }
+      .leave-session-dropdown__status {
+        color: #b42318;
+      }
     </style>
     """
+    scripts = """
+    <script>
+      (() => {
+        const operationId = "operations-Leaves-apply_for_leave_leaves__post";
+        const allowedValues = new Set(["0", "1", "2"]);
+
+        function enhanceLeaveRequest() {
+          const operation = document.getElementById(operationId);
+          const textarea = operation?.querySelector("textarea.body-param__text");
+          if (!operation || !textarea) return;
+
+          let control = operation.querySelector(".leave-session-dropdown");
+          if (!control) {
+            control = document.createElement("div");
+            control.className = "leave-session-dropdown";
+            control.innerHTML = `
+              <label for="leave-session-selection">Leave duration</label>
+              <select id="leave-session-selection">
+                <option value="0">Full day</option>
+                <option value="1">Half day - Session 1</option>
+                <option value="2">Half day - Session 2</option>
+              </select>
+              <span class="leave-session-dropdown__status" role="status"></span>
+            `;
+            textarea.parentElement.parentElement.insertBefore(
+              control,
+              textarea.parentElement
+            );
+          }
+
+          const selection = control.querySelector("select");
+          const status = control.querySelector(
+            ".leave-session-dropdown__status"
+          );
+          control._leaveRequestTextarea = textarea;
+
+          function syncFromRequestBody() {
+            try {
+              const payload = JSON.parse(control._leaveRequestTextarea.value);
+              const value =
+                payload.half_day_session == null
+                  ? "0"
+                  : String(payload.half_day_session);
+              if (!allowedValues.has(value)) {
+                status.textContent = "Choose 0, 1, or 2 for leave duration.";
+                return;
+              }
+              selection.value = value;
+              status.textContent = "";
+            } catch {
+              status.textContent = "Enter valid JSON before changing duration.";
+            }
+          }
+
+          function updateRequestBody() {
+            try {
+              const editor = control._leaveRequestTextarea;
+              const payload = JSON.parse(editor.value);
+              payload.half_day_session = Number(selection.value);
+              const valueSetter = Object.getOwnPropertyDescriptor(
+                HTMLTextAreaElement.prototype,
+                "value"
+              ).set;
+              valueSetter.call(editor, JSON.stringify(payload, null, 2));
+              editor.dispatchEvent(new Event("input", { bubbles: true }));
+              status.textContent = "";
+            } catch {
+              status.textContent = "Enter valid JSON before changing duration.";
+            }
+          }
+
+          if (control._leaveRequestTextareaBound !== textarea) {
+            textarea.addEventListener("input", syncFromRequestBody);
+            control._leaveRequestTextareaBound = textarea;
+          }
+          if (!control._leaveSessionChangeBound) {
+            selection.addEventListener("change", updateRequestBody);
+            control._leaveSessionChangeBound = true;
+          }
+          syncFromRequestBody();
+        }
+
+        new MutationObserver(enhanceLeaveRequest).observe(
+          document.documentElement,
+          { childList: true, subtree: true }
+        );
+        enhanceLeaveRequest();
+      })();
+    </script>
+    """
     return HTMLResponse(
-        bytes(docs.body).decode().replace("</head>", f"{styles}</head>", 1)
+        bytes(docs.body)
+        .decode()
+        .replace("</head>", f"{styles}</head>", 1)
+        .replace("</body>", f"{scripts}</body>", 1)
     )
 
 

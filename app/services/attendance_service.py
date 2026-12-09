@@ -4,11 +4,11 @@ from zoneinfo import ZoneInfo
 from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-
 from app.models.attendance import Attendance
 from app.models.employee import Employee
-
 INDIA_TZ = ZoneInfo("Asia/Kolkata")
+SHIFT_START = time(9)
+HALF_DAY_THRESHOLD_SECONDS = 4 * 60 * 60
 
 
 def utc_now() -> datetime:
@@ -34,6 +34,18 @@ def format_duration(total_seconds: int) -> str:
     hours, remainder = divmod(total_seconds, 3600)
     minutes = remainder // 60
     return f"{hours}h {minutes:02d}m"
+
+
+def calculate_attendance_status(
+    check_in: datetime, working_seconds: int | None = None
+) -> str:
+    if working_seconds is not None and working_seconds < HALF_DAY_THRESHOLD_SECONDS:
+        return "HALF_DAY"
+
+    local_check_in = as_utc(check_in).astimezone(INDIA_TZ)
+    if local_check_in.time().replace(tzinfo=None) > SHIFT_START:
+        return "LATE"
+    return "PRESENT"
 
 
 def session_seconds(attendance: Attendance, now: datetime | None = None) -> int:
@@ -67,7 +79,10 @@ def check_in(employee_id: int, db: Session):
         )
 
     attendance = Attendance(
-        employee_id=employee_id, date=today, check_in=current_time, status="PRESENT"
+        employee_id=employee_id,
+        date=today,
+        check_in=current_time,
+        status=calculate_attendance_status(current_time),
     )
 
     try:
@@ -95,7 +110,6 @@ def check_out(employee_id: int, db: Session):
     if not attendance:
         raise HTTPException(status_code=404, detail="No active check-in found.")
 
-    # Use UTC consistently
     current_time = utc_now()
 
     check_in_time = as_utc(attendance.check_in, attendance.date)
@@ -104,6 +118,9 @@ def check_out(employee_id: int, db: Session):
         raise HTTPException(status_code=400, detail="Check-out must be after check-in.")
 
     attendance.check_out = current_time
+    attendance.status = calculate_attendance_status(
+        attendance.check_in, session_seconds(attendance)
+    )
 
     try:
         db.commit()
@@ -217,9 +234,15 @@ def get_daily_attendance_summary(
         "ongoing_sessions": ongoing_sessions,
         "total_working_hours": format_duration(total_seconds),
         "total_working_minutes": total_seconds // 60,
-        "total_hours_decimal": round(total_seconds / 3600, 2),
-        "formatted_working_duration": format_duration(total_seconds),
-        "attendance_status": "PRESENT" if attendances else "ABSENT",
+        "attendance_status": (
+            "ABSENT"
+            if not attendances
+            else "HALF_DAY"
+            if any(row.status == "HALF_DAY" for row in attendances)
+            else "LATE"
+            if any(row.status == "LATE" for row in attendances)
+            else "PRESENT"
+        ),
     }
 
 
@@ -298,6 +321,5 @@ def get_monthly_attendance_summary(
         "total_working_hours": format_duration(total_seconds),
         "total_working_minutes": total_seconds // 60,
         "total_working_duration": format_duration(total_seconds),
-        "total_hours_decimal": round(total_seconds / 3600, 2),
         "daily_attendance": daily_attendance,
     }

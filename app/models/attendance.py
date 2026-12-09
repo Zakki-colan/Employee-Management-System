@@ -32,5 +32,6 @@ class Attendance(Base):
             "employee_id",
             unique=True,
             postgresql_where=(check_out.is_(None)),
+            sqlite_where=(check_out.is_(None)),
         ),
     )

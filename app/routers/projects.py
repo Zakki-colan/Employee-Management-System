@@ -64,6 +64,8 @@ def get_all_projects(db:Annotated[Session, Depends(get_db)],
 def get_my_projects(
     db: Annotated[Session, Depends(get_db)],
     current_user: Annotated[User, Depends(get_current_user)],
+    page: int = Query(1, ge=1),
+    page_size: int = Query(10, ge=1, le=100),
 ):
     if current_user.employee is None:
         raise HTTPException(
@@ -72,14 +74,25 @@ def get_my_projects(
         )
 
     projects = project_service.get_my_projects(current_user.employee.id, db)
-    data = [
-        ProjectResponse.model_validate(project).model_dump(mode="json")
-        for project in projects
-    ]
+    projects = project_service.get_my_projects(current_user.employee.id, db)
+    total = len(projects)
+    total_pages = (total + page_size - 1) // page_size
+    start = (page - 1) * page_size
+    asset_data = ProjectPaginatedResponse.model_validate(
+            {
+                "total": total,
+                "page": page,
+                "page_size": page_size,
+                "total_pages": total_pages,
+                "next_page": page + 1 if page < total_pages else None,
+                "previous_page": page - 1 if page > 1 else None,
+                "items": projects[start : start + page_size],
+            }
+        ).model_dump(mode="json")
 
     return success_response(
         message="My projects retrieved successfully",
-        data=data,
+        data=asset_data,
         status_code=status.HTTP_200_OK,
     )
 

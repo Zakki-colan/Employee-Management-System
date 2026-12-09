@@ -114,6 +114,16 @@ def test_paginated_module_lists_serialize_orm_items(client, db_session):
         assert len(data["items"]) == 1
         assert data["items"][0][field] == expected
 
+    expense_response = client.get(
+        "/expenses/",
+        headers=headers,
+        params={"page": 1, "page_size": 10},
+    )
+    assert expense_response.status_code == 200, expense_response.text
+    expense_item = expense_response.json()["data"]["items"][0]
+    assert expense_item["employee_id"] == employee.id
+    assert expense_item["employee_name"] == "Pagination Employee"
+
 
 def test_attendance_check_in_returns_attendance_item(client, db_session):
     user = User(
