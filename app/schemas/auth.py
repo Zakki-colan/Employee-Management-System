@@ -93,12 +93,12 @@ class RefreshTokenRequest(BaseModel):
 class LogoutRequest(BaseModel):
     refresh_token: str = Field(min_length=20)
     
-# class ForgotPasswordRequest(BaseModel):
-#     model_config = ConfigDict(extra="forbid")
-#     email: EmailStr
+class ForgotPasswordRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    email: EmailStr
 
 
-# class ResetPasswordRequest(BaseModel):
-#     model_config = ConfigDict(extra="forbid")
-#     token: str = Field(min_length=20)
-#     password: str = Field(min_length=8)
+class ResetPasswordRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    token: str = Field(min_length=20)
+    password: str = Field(min_length=8)
