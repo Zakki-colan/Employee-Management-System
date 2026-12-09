@@ -139,3 +139,100 @@ def test_apply_leave(client, db_session, monkeypatch):
         db_session.delete(approver)
         db_session.delete(department)
         db_session.commit()
+
+
+def test_pending_emergency_leave_reserves_balance_until_review(
+    client, db_session, monkeypatch
+):
+    monkeypatch.setattr(leave_service, "local_now", lambda: datetime(2026, 12, 9, 12))
+    unique = uuid4().hex
+    employee_user = User(
+        username=f"emergency-{unique}",
+        email=f"emergency-{unique}@example.com",
+        hashed_password="test-hash",
+        role="EMPLOYEE",
+        is_active=True,
+    )
+    approver = User(
+        username=f"emergency-approver-{unique}",
+        email=f"emergency-approver-{unique}@example.com",
+        hashed_password="test-hash",
+        role="ADMIN",
+        is_active=True,
+    )
+    department = Department(name=f"Emergency Leave Test {unique}")
+    emergency_type = LeaveType(name="Emergency Leave")
+    db_session.add_all(
+        [employee_user, approver, department, emergency_type]
+    )
+    db_session.commit()
+
+    employee = Employee(
+        full_name="Emergency Leave Employee",
+        phone="9876543211",
+        hire_date=date(2026, 1, 1),
+        position="Employee",
+        salary=50000,
+        department_id=department.id,
+        user_id=employee_user.id,
+    )
+    db_session.add(employee)
+    db_session.commit()
+
+    employee_token = create_access_token({"sub": str(employee_user.id)})
+    approver_token = create_access_token({"sub": str(approver.id)})
+    employee_headers = {"Authorization": f"Bearer {employee_token}"}
+    approver_headers = {"Authorization": f"Bearer {approver_token}"}
+
+    first_application = {
+        "leave_type_id": emergency_type.id,
+        "start_date": "2026-12-10",
+        "end_date": "2026-12-16",
+        "reason": "Family emergency",
+        "assigned_to_user_id": approver.id,
+    }
+    first = client.post(
+        "/leaves/",
+        json=first_application,
+        headers=employee_headers,
+    )
+    assert first.status_code == 201, first.text
+
+    balance = next(
+        row
+        for row in client.get(
+            "/leaves/my-balance", headers=employee_headers
+        ).json()["data"]
+        if row["leave_type"] == "Emergency Leave"
+    )
+    assert balance["total_days"] == 8
+    assert balance["pending_days"] == 5
+    assert balance["remaining_days"] == 3
+
+    second_application = {
+        **first_application,
+        "start_date": "2026-12-17",
+        "end_date": "2026-12-23",
+        "reason": "Another emergency",
+    }
+    second_while_pending = client.post(
+        "/leaves/",
+        json=second_application,
+        headers=employee_headers,
+    )
+    assert second_while_pending.status_code == 400
+    assert "Available days: 3" in second_while_pending.json()["message"]
+
+    rejected = client.patch(
+        f"/leaves/{first.json()['data']['id']}/review",
+        json={"status": "REJECTED"},
+        headers=approver_headers,
+    )
+    assert rejected.status_code == 200
+
+    second_after_rejection = client.post(
+        "/leaves/",
+        json=second_application,
+        headers=employee_headers,
+    )
+    assert second_after_rejection.status_code == 201, second_after_rejection.text
