@@ -1,9 +1,7 @@
 from datetime import date, timedelta
-
 from fastapi import HTTPException
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session, joinedload
-
 from app.models.employee import Employee
 from app.models.holiday import Holiday
 from app.models.leave import Leave
