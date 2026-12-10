@@ -342,7 +342,7 @@ def get_all_leaves(db: Session, page: int = 1, page_size: int = 10):
     leaves = (
         db.query(Leave)
         .options(joinedload(Leave.leave_type_detail))
-        .order_by(Leave.id)
+        .order_by(Leave.id.desc())
         .offset((page - 1)* page_size)
         .limit(page_size)
         .all()

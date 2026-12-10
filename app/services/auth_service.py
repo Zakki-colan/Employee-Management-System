@@ -1,9 +1,8 @@
-from datetime import datetime, timezone
-
+from datetime import datetime, timedelta, timezone
+from math import ceil
 from fastapi import HTTPException, status
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
-
 from app.models.leave import Leave
 from app.models.refresh_token import RefreshToken
 from app.models.user import User
@@ -18,6 +17,9 @@ from app.utils.security import (
     verify_password,
 )
 from app.services.email_service import send_account_created_email, send_email
+
+_MAX_FAILED_LOGIN_ATTEMPTS = 3
+_LOGIN_LOCKOUT_DURATION = timedelta(minutes=3)
 
 
 def register_user(data: UserRegister, db: Session, actor: User):
@@ -215,14 +217,18 @@ def update_user_role(user_id: int, new_role: str, db: Session, actor: User):
         )
 
     user.role = normalized_role
-    db.commit()
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
     db.refresh(user)
     return user
 
 
 def login_user(data: UserLogin, db: Session):
+    identifier = data.email.strip().casefold()
 
-    identifier = data.email.casefold()
     user = (
         db.query(User)
         .filter(
@@ -234,30 +240,90 @@ def login_user(data: UserLogin, db: Session):
         .first()
     )
 
-    if not user or not verify_password(data.password, user.hashed_password):
+    if not user:
         raise HTTPException(status_code=401, detail="Invalid email or password")
 
+    now = datetime.now(timezone.utc)
+
+    if user.locked_until is not None:
+        locked_until = user.locked_until
+
+        if locked_until.tzinfo is None:
+            locked_until = locked_until.replace(tzinfo=timezone.utc)
+
+        if locked_until > now:
+            remaining_seconds = max(1, ceil((locked_until - now).total_seconds()))
+            remaining_minutes = (remaining_seconds + 59) // 60
+
+            raise HTTPException(
+                status_code=423,
+                detail={
+                    "message": "Account temporarily locked",
+                    "retry_after_seconds": remaining_seconds,
+                    "retry_after_minutes": remaining_minutes,
+                    "locked_until": locked_until.isoformat(),
+                },
+            )
+
+        user.failed_login_attempts = 0
+        user.locked_until = None
+
+    if not verify_password(data.password, user.hashed_password):
+        user.failed_login_attempts += 1
+        is_locked = (
+            user.failed_login_attempts >= _MAX_FAILED_LOGIN_ATTEMPTS
+        )
+        if is_locked:
+            locked_until = now + _LOGIN_LOCKOUT_DURATION
+            user.locked_until = locked_until
+
+        try:
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+
+        if is_locked:
+            retry_after_seconds = int(_LOGIN_LOCKOUT_DURATION.total_seconds())
+            raise HTTPException(
+                status_code=423,
+                detail={
+                    "message": "Too many failed login attempts. Account locked.",
+                    "retry_after_seconds": retry_after_seconds,
+                    "retry_after_minutes": (retry_after_seconds + 59) // 60,
+                    "locked_until": locked_until.isoformat(),
+                },
+            )
+
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid email or password",
+        )
+
     if not user.is_active:
-        raise HTTPException(status_code=403, detail="Your Account is InActive")
+        raise HTTPException(
+            status_code=403,
+            detail="Your Account is InActive",
+        )
 
     try:
+        user.failed_login_attempts = 0
+        user.locked_until = None
         tokens = generate_token_pair(user, db)
-
         db.commit()
-
-        return {
-            "user": {
-                "id": user.id,
-                "username": user.username,
-                "email": user.email,
-                "role": user.role,
-            },
-            **tokens,
-        }
-
     except Exception:
         db.rollback()
         raise
+
+    return {
+        "user": {
+            "id": user.id,
+            "username": user.username,
+            "email": user.email,
+            "role": user.role,
+        },
+        **tokens,
+    }
 
 
 def save_refresh_token(user_id: int, token: str, db: Session):
@@ -304,7 +370,6 @@ def refresh_access_token(token: str, db: Session):
         raise HTTPException(status_code=401, detail="Refresh token has been revoked")
     expires_at = stored_token.expires_at
     if expires_at.tzinfo is None:
-        # SQLite drops the timezone from stored UTC timestamps.
         expires_at = expires_at.replace(tzinfo=timezone.utc)
     if expires_at <= now:
         raise HTTPException(status_code=401, detail="Refresh token has expired")

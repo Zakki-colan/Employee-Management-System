@@ -1,18 +1,19 @@
 from datetime import date, datetime
 from decimal import Decimal
-
+from typing import cast
+import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
-
 from app.databased import Base, get_db
 from app.main import app
 from app.models.attendance import Attendance
 from app.models.department import Department
 from app.models.employee import Employee
 from app.models.user import User
-from app.schemas.auth import UserRegister
+from app.schemas.auth import UserLogin, UserRegister
 from app.services import auth_service, employee_service
 from app.services.email_service import (
     render_account_created_email,
@@ -196,6 +197,50 @@ def test_admin_can_login_with_email_or_username():
     finally:
         app.dependency_overrides.clear()
         engine.dispose()
+
+
+def test_login_lockout_uses_configured_duration_and_generic_invalid_credentials(
+    db_session, monkeypatch
+):
+    with pytest.raises(HTTPException) as missing_user_error:
+        auth_service.login_user(
+            UserLogin(email="missing@example.com", password="wrong-password"),
+            db_session,
+        )
+    assert missing_user_error.value.status_code == 401
+    assert missing_user_error.value.detail == "Invalid email or password"
+
+    user = User(
+        username="lockout-user",
+        email="lockout-user@example.com",
+        hashed_password="test-hash",
+        role="EMPLOYEE",
+        is_active=True,
+    )
+    db_session.add(user)
+    db_session.commit()
+
+    monkeypatch.setattr(auth_service, "verify_password", lambda *_: False)
+    credentials = UserLogin(
+        email="lockout-user@example.com",
+        password="wrong-password",
+    )
+
+    for _ in range(2):
+        with pytest.raises(HTTPException) as error:
+            auth_service.login_user(credentials, db_session)
+        assert error.value.status_code == 401
+        assert error.value.detail == "Invalid email or password"
+
+    with pytest.raises(HTTPException) as error:
+        auth_service.login_user(credentials, db_session)
+
+    assert error.value.status_code == 423
+    assert isinstance(error.value.detail, dict)
+    lockout_detail = cast(dict[str, int], error.value.detail)
+    assert lockout_detail["retry_after_seconds"] == 180
+    assert lockout_detail["retry_after_minutes"] == 3
+    assert db_session.get(User, user.id).failed_login_attempts == 3
 
 
 def test_deactivate_employee_preserves_related_attendance():

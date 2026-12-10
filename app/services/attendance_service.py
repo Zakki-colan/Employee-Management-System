@@ -1,8 +1,7 @@
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
-
 from fastapi import HTTPException
-from sqlalchemy import func
+from sqlalchemy import and_, func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app.models.attendance import Attendance
@@ -11,6 +10,7 @@ from app.services.email_service import send_email
 INDIA_TZ = ZoneInfo("Asia/Kolkata")
 SHIFT_START = time(9)
 HALF_DAY_THRESHOLD_SECONDS = 4 * 60 * 60
+AUTO_CHECKOUT_AFTER = timedelta(hours=7)
 
 
 def utc_now() -> datetime:
@@ -60,6 +60,32 @@ def session_seconds(attendance: Attendance, now: datetime | None = None) -> int:
     return max(0, seconds)
 
 
+def auto_checkout_attendances(db: Session, now: datetime | None = None) -> int:
+    current_time = as_utc(now or utc_now())
+    cutoff = current_time - AUTO_CHECKOUT_AFTER
+    open_attendances = (
+        db.query(Attendance)
+        .filter(
+            Attendance.check_out.is_(None),
+            Attendance.check_in <= cutoff,
+        )
+        .with_for_update()
+        .all()
+    )
+
+    for attendance in open_attendances:
+        check_in_time = as_utc(attendance.check_in, attendance.date)
+        attendance.check_out = check_in_time + AUTO_CHECKOUT_AFTER
+        attendance.status = calculate_attendance_status(
+            attendance.check_in, int(AUTO_CHECKOUT_AFTER.total_seconds())
+        )
+
+    if open_attendances:
+        db.commit()
+
+    return len(open_attendances)
+
+
 def check_in(employee_id: int, db: Session):
     employee = (
         db.query(Employee)
@@ -83,20 +109,6 @@ def check_in(employee_id: int, db: Session):
     if open_attendance:
         raise HTTPException(
             status_code=400, detail="Please complete your previous check-out first."
-        )
-
-    todays_attendance = (
-        db.query(Attendance.id)
-        .filter(
-            Attendance.employee_id == employee_id,
-            Attendance.date == today,
-        )
-        .first()
-    )
-    if todays_attendance:
-        raise HTTPException(
-            status_code=400,
-            detail="Attendance has already been recorded for today.",
         )
 
     attendance = Attendance(
@@ -138,7 +150,9 @@ def check_out(employee_id: int, db: Session):
     if current_time <= check_in_time:
         raise HTTPException(status_code=400, detail="Check-out must be after check-in.")
 
-    attendance.check_out = current_time
+    attendance.check_out = min(
+        current_time, check_in_time + AUTO_CHECKOUT_AFTER
+    )
     attendance.status = calculate_attendance_status(
         attendance.check_in, session_seconds(attendance)
     )
@@ -170,8 +184,8 @@ def get_all_attendance(
     attendances = (
         query
         .order_by(
-            Attendance.date.asc(),
-            Attendance.id.asc()
+            Attendance.date.desc(),
+            Attendance.id.desc()
         )
         .offset((page - 1) * page_size)
         .limit(page_size)
@@ -179,6 +193,78 @@ def get_all_attendance(
     )
 
     return attendances
+
+
+def get_grouped_all_attendance(
+    db: Session,
+    employee_id: int | None = None,
+    page: int = 1,
+    page_size: int = 10,
+):
+    attendance_query = db.query(Attendance)
+    if employee_id is not None:
+        attendance_query = attendance_query.filter(
+            Attendance.employee_id == employee_id
+        )
+
+    grouped_dates = (
+        attendance_query.with_entities(Attendance.employee_id, Attendance.date)
+        .distinct()
+        .subquery()
+    )
+    total_days = db.query(func.count()).select_from(grouped_dates).scalar() or 0
+    attendance_dates = (
+        attendance_query.with_entities(Attendance.employee_id, Attendance.date)
+        .distinct()
+        .order_by(Attendance.date.desc(), Attendance.employee_id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
+    if not attendance_dates:
+        return [], total_days
+
+    sessions = (
+        attendance_query.filter(
+            or_(
+                *[
+                    and_(
+                        Attendance.employee_id == group_employee_id,
+                        Attendance.date == attendance_date,
+                    )
+                    for group_employee_id, attendance_date in attendance_dates
+                ]
+            )
+        )
+        .order_by(
+            Attendance.date.desc(),
+            Attendance.employee_id.desc(),
+            Attendance.id.desc(),
+        )
+        .all()
+    )
+    sessions_by_date: dict[tuple[int, date], list[Attendance]] = {
+        (group_employee_id, attendance_date): []
+        for group_employee_id, attendance_date in attendance_dates
+    }
+    for session in sessions:
+        sessions_by_date[(session.employee_id, session.date)].append(session)
+
+    grouped_attendance = []
+    for group_employee_id, attendance_date in attendance_dates:
+        day_sessions = sessions_by_date[(group_employee_id, attendance_date)]
+        grouped_attendance.append(
+            {
+                "id": day_sessions[0].id,
+                "employee": day_sessions[0].employee,
+                "date": attendance_date,
+                "sessions": day_sessions,
+                "total_working_hours": format_duration(
+                    sum(session_seconds(session) for session in day_sessions)
+                ),
+            }
+        )
+    return grouped_attendance, total_days
 
 
 def get_grouped_employee_attendance(
@@ -200,7 +286,7 @@ def get_grouped_employee_attendance(
         row[0]
         for row in attendance_query.with_entities(Attendance.date)
         .distinct()
-        .order_by(Attendance.date.asc())
+        .order_by(Attendance.date.desc())
         .offset((page - 1) * page_size)
         .limit(page_size)
         .all()
@@ -210,7 +296,7 @@ def get_grouped_employee_attendance(
 
     sessions = (
         attendance_query.filter(Attendance.date.in_(attendance_dates))
-        .order_by(Attendance.date.asc(), Attendance.id.asc())
+        .order_by(Attendance.date.desc(), Attendance.id.desc())
         .all()
     )
     sessions_by_date: dict[date, list[Attendance]] = {
@@ -265,7 +351,7 @@ def get_daily_attendance_summary(
             Attendance.employee_id == employee_id,
             Attendance.date == attendance_date,
         )
-        .order_by(Attendance.id.asc())
+        .order_by(Attendance.id.desc())
         .all()
     )
 
@@ -285,18 +371,20 @@ def get_daily_attendance_summary(
             status = "COMPLETED"
             completed_sessions += 1
 
-        check_in_utc = as_utc(attendance.check_in, attendance.date)
-        check_out_utc = (
-            as_utc(attendance.check_out, attendance.date)
+        check_in_local = as_utc(attendance.check_in, attendance.date).astimezone(
+            INDIA_TZ
+        )
+        check_out_local = (
+            as_utc(attendance.check_out, attendance.date).astimezone(INDIA_TZ)
             if attendance.check_out
             else None
         )
         sessions.append(
             {
                 "session": index,
-                "check_in": check_in_utc.strftime("%H:%M:%S"),
-                "check_out": check_out_utc.strftime("%H:%M:%S")
-                if check_out_utc
+                "check_in": check_in_local.strftime("%H:%M:%S"),
+                "check_out": check_out_local.strftime("%H:%M:%S")
+                if check_out_local
                 else None,
                 "working_hours": format_duration(seconds),
                 "status": status,
@@ -356,7 +444,7 @@ def get_monthly_attendance_summary(
             Attendance.date >= start_date,
             Attendance.date < end_date,
         )
-        .order_by(Attendance.date.asc())
+        .order_by(Attendance.date.desc())
         .all()
     )
 
@@ -434,11 +522,11 @@ def send_missing_attendance_reminders(db: Session) -> dict:
         if not todays_attendance:
             was_sent = send_email(
                 employee.user.email,
-                "Attendance reminder: check-in required",
+                "Attendance Alert",
                 (
                     f"Hello {employee.full_name},\n\n"
-                    "You have not checked in for today's attendance. "
-                    "Please complete your check-in in the EMS."
+"You have not yet completed your check-in for today's attendance. "
+"Please log in to the Employee Management System (EMS) and complete your check-in at your earliest convenience."
                 ),
             )
         else:

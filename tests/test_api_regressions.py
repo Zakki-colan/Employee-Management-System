@@ -272,6 +272,60 @@ def employee_profile(db_session):
     return employee
 
 
+def test_get_all_attendance_groups_sessions_by_employee_and_date(
+    client, db_session, employee_profile
+):
+    admin = create_user(db_session, "AttendanceAdmin", role="ADMIN")
+    db_session.add_all(
+        [
+            Attendance(
+                employee_id=employee_profile.id,
+                date=date(2026, 1, 2),
+                check_in=datetime(2026, 1, 2, 9, tzinfo=timezone.utc),
+                check_out=datetime(2026, 1, 2, 12, tzinfo=timezone.utc),
+                status="PRESENT",
+            ),
+            Attendance(
+                employee_id=employee_profile.id,
+                date=date(2026, 1, 2),
+                check_in=datetime(2026, 1, 2, 13, tzinfo=timezone.utc),
+                check_out=datetime(2026, 1, 2, 17, tzinfo=timezone.utc),
+                status="PRESENT",
+            ),
+            Attendance(
+                employee_id=employee_profile.id,
+                date=date(2026, 1, 3),
+                check_in=datetime(2026, 1, 3, 9, tzinfo=timezone.utc),
+                check_out=datetime(2026, 1, 3, 17, tzinfo=timezone.utc),
+                status="PRESENT",
+            ),
+        ]
+    )
+    db_session.commit()
+
+    response = client.get(
+        "/attendance/",
+        params={"employee_id": employee_profile.id, "page_size": 1},
+        headers=authorization(admin),
+    )
+
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["total"] == 2
+    assert data["total_pages"] == 2
+    assert data["next_page"] == 2
+    assert len(data["items"]) == 1
+    day = data["items"][0]
+    assert day["date"] == "2026-01-02"
+    assert day["employee"] == {
+        "id": employee_profile.id,
+        "name": employee_profile.full_name,
+    }
+    assert len(day["sessions"]) == 2
+    assert all("id" not in session for session in day["sessions"])
+    assert day["total_working_hours"] == "7h 00m"
+
+
 def test_delete_employee_with_leave_balance(client, db_session, employee_profile):
     admin = create_user(db_session, "Admin", role="ADMIN")
     teammate = create_user(db_session, "Teammate")
@@ -430,7 +484,7 @@ def test_refresh_token_rotation_and_logout(client, db_session):
     assert client.post("/auth/refresh", json=rotated).status_code == 401
 
 
-def test_checkout_in_same_second(client, employee_profile, monkeypatch):
+def test_checkout_in_same_second(client, db_session, employee_profile, monkeypatch):
     class ControlledClock(datetime):
         current = datetime(2026, 1, 5, 9, 0, 0, 100_000, tzinfo=timezone.utc)
 
@@ -444,17 +498,50 @@ def test_checkout_in_same_second(client, employee_profile, monkeypatch):
     assert client.post("/attendance/check-out", headers=headers).status_code == 404
     check_in = client.post("/attendance/check-in", headers=headers)
     assert check_in.status_code == 201, check_in.text
+    assert check_in.json()["data"]["check_in"] == (
+        "2026-01-05T14:30:00.100000+05:30"
+    )
+    stored_attendance = db_session.get(Attendance, check_in.json()["data"]["id"])
+    assert stored_attendance.check_in.replace(tzinfo=timezone.utc) == (
+        ControlledClock.current
+    )
     assert client.post("/attendance/check-in", headers=headers).status_code == 400
     assert client.post("/attendance/check-out", headers=headers).status_code == 400
 
     ControlledClock.current += timedelta(milliseconds=200)
     check_out = client.post("/attendance/check-out", headers=headers)
     assert check_out.status_code == 200, check_out.text
+    assert check_out.json()["data"]["check_out"] == (
+        "2026-01-05T14:30:00.300000+05:30"
+    )
+    stored_attendance = db_session.get(Attendance, check_in.json()["data"]["id"])
+    assert stored_attendance.check_out.replace(tzinfo=timezone.utc) == (
+        ControlledClock.current
+    )
     summary = client.get("/attendance/my-attendance/today", headers=headers)
     assert summary.status_code == 200, summary.text
     assert summary.json()["data"]["completed_sessions"] == 1
     assert summary.json()["data"]["ongoing_sessions"] == 0
+    assert summary.json()["data"]["sessions"][0]["check_in"] == "14:30:00"
+    assert summary.json()["data"]["sessions"][0]["check_out"] == "14:30:00"
 
+    ControlledClock.current += timedelta(hours=1)
+    second_check_in = client.post("/attendance/check-in", headers=headers)
+    assert second_check_in.status_code == 201, second_check_in.text
+    assert client.post("/attendance/check-in", headers=headers).status_code == 400
+
+    ControlledClock.current += timedelta(hours=2)
+    second_check_out = client.post("/attendance/check-out", headers=headers)
+    assert second_check_out.status_code == 200, second_check_out.text
+    summary = client.get("/attendance/my-attendance/today", headers=headers)
+    assert summary.status_code == 200, summary.text
+    assert summary.json()["data"]["total_sessions"] == 2
+    assert summary.json()["data"]["completed_sessions"] == 2
+    assert summary.json()["data"]["ongoing_sessions"] == 0
+    grouped_attendance = client.get("/attendance/my-attendance", headers=headers)
+    assert grouped_attendance.status_code == 200, grouped_attendance.text
+    first_session = grouped_attendance.json()["data"]["items"][0]["sessions"][0]
+    assert first_session["check_in"] == "2026-01-05T14:30:00.100000+05:30"
 
 @pytest.mark.parametrize(
     "role", ["SUPER_ADMIN", "ADMIN", "PROJECT_COORDINATOR", "MANAGER", "HR"]

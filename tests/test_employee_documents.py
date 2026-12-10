@@ -65,7 +65,7 @@ def test_employee_can_upload_document_to_own_profile_only(
         files=files,
         headers=headers,
     )
-    other_profile_response = client.post(
+    removed_upload_response = client.post(
         f"/document/employees/{other_employee.id}/documents",
         data=form_data,
         files=files,
@@ -74,4 +74,4 @@ def test_employee_can_upload_document_to_own_profile_only(
 
     assert response.status_code == 201, response.text
     assert response.json()["data"]["employee_id"] == employee.id
-    assert other_profile_response.status_code == 403
+    assert removed_upload_response.status_code == 405

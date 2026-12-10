@@ -114,28 +114,6 @@ def upload_my_document(
     )
 
 
-@router.post("/employees/{employee_id}/documents")
-def upload_document(
-    request: Request,
-    employee_id: int,
-    document_name: Annotated[str, Form()],
-    document_type: Annotated[str, Form()],
-    file: Annotated[UploadFile, File()],
-    db: Annotated[Session, Depends(get_db)],
-    current_user: Annotated[User, Depends(get_current_user)],
-):
-    check_document_access(employee_id, current_user)
-
-    return save_employee_document(
-        request=request,
-        employee_id=employee_id,
-        document_name=document_name,
-        document_type=document_type,
-        file=file,
-        db=db,
-    )
-
-
 @router.get("/employees/{employee_id}/documents")
 def get_documents(
     request: Request,

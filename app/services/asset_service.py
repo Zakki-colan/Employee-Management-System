@@ -122,7 +122,7 @@ def assign_asset(asset_id: int, employee_id: int, db:Session):
 
     send_email(
         employee.user.email,
-        "Asset assigned",
+        "New Asset Assigned to You",
         (
             f"Hello {employee.full_name},\n\n"
             f"{asset.asset_name} ({asset.serial_number}) has been "

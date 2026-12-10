@@ -1,8 +1,4 @@
 from datetime import date, datetime, timedelta, timezone
-
-import pytest
-from fastapi import HTTPException
-
 from app.models.attendance import Attendance
 from app.models.department import Department
 from app.models.employee import Employee
@@ -200,6 +196,79 @@ def test_check_in_and_check_out_update_stored_attendance_status(
     )
     assert summary["attendance_status"] == "HALF_DAY"
     assert "formatted_working_duration" not in summary
-    with pytest.raises(HTTPException) as error:
-        attendance_service.check_in(employee.id, db_session)
-    assert error.value.status_code == 400
+
+    second_check_in_time = check_out_time + timedelta(minutes=30)
+    monkeypatch.setattr(attendance_service, "utc_now", lambda: second_check_in_time)
+    second_attendance = attendance_service.check_in(employee.id, db_session)
+    assert second_attendance.check_out is None
+    summary = attendance_service.get_daily_attendance_summary(
+        employee.id, date(2026, 1, 2), db_session, second_check_in_time
+    )
+    assert summary["total_sessions"] == 2
+    assert summary["completed_sessions"] == 1
+    assert summary["ongoing_sessions"] == 1
+
+
+def test_auto_checkout_completes_session_after_seven_hours(db_session):
+    from app.services import attendance_service
+
+    department = Department(name="Auto Checkout")
+    user = User(
+        username="auto-checkout-employee",
+        email="auto-checkout-employee@example.com",
+        hashed_password="test-hash",
+        role="EMPLOYEE",
+    )
+    db_session.add_all([department, user])
+    db_session.flush()
+
+    employee = Employee(
+        full_name="Auto Checkout Employee",
+        phone="9876543213",
+        hire_date=date(2026, 1, 1),
+        position="Developer",
+        salary=50000,
+        department_id=department.id,
+        user_id=user.id,
+    )
+    check_in_time = datetime(2026, 1, 2, 3, 30, tzinfo=timezone.utc)
+    attendance = Attendance(
+        employee=employee,
+        date=date(2026, 1, 2),
+        check_in=check_in_time,
+        status="PRESENT",
+    )
+    db_session.add(attendance)
+    db_session.commit()
+
+    assert (
+        attendance_service.auto_checkout_attendances(
+            db_session, check_in_time + timedelta(hours=7) - timedelta(seconds=1)
+        )
+        == 0
+    )
+    assert attendance.check_out is None
+
+    auto_checkout_time = check_in_time + timedelta(hours=7)
+    assert (
+        attendance_service.auto_checkout_attendances(db_session, auto_checkout_time)
+        == 1
+    )
+    assert attendance.check_out is not None
+    assert (
+        attendance_service.as_utc(attendance.check_out, attendance.date)
+        == auto_checkout_time
+    )
+
+    summary = attendance_service.get_daily_attendance_summary(
+        employee.id, date(2026, 1, 2), db_session, auto_checkout_time
+    )
+    assert summary["sessions"][0]["working_hours"] == "7h 00m"
+    assert summary["sessions"][0]["check_out"] == "16:00:00"
+    assert summary["sessions"][0]["status"] == "COMPLETED"
+    assert summary["completed_sessions"] == 1
+    assert summary["ongoing_sessions"] == 0
+    assert (
+        attendance_service.auto_checkout_attendances(db_session, auto_checkout_time)
+        == 0
+    )

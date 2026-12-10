@@ -97,13 +97,13 @@ def create_expense(employee_id: int, user_id: int, data: ExpenseCreate, db: Sess
     return expense
 
 def get_employee_expenses(employee_id: int, db: Session):
-    return db.query(Expense).filter(Expense.employee_id == employee_id).order_by(Expense.id).all()
+    return db.query(Expense).filter(Expense.employee_id == employee_id).order_by(Expense.id.desc()).all()
 
 def get_all_expenses(db:Session, page: int = 1, page_size: int = 15):
     
     expense = (
             db.query(Expense)
-            .order_by(Expense.id)
+            .order_by(Expense.id.desc())
             .offset((page - 1) * page_size)
             .limit(page_size)
             .all()

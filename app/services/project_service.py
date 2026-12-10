@@ -83,7 +83,7 @@ def create_project(data: ProjectCreate, admin_id: int, db: sqlalchemy.orm.Sessio
 def get_all_project(db: sqlalchemy.orm.Session, page: int = 1, page_size: int = 15):
     projects = (
         db.query(Project)
-        .order_by(Project.id)
+        .order_by(Project.id.desc())
         .offset((page - 1) * page_size)
         .limit(page_size)
         .all()
@@ -97,7 +97,7 @@ def get_my_projects(employee_id: int, db: sqlalchemy.orm.Session):
         db.query(Project)
         .join(Project.employees)
         .filter(Employee.id == employee_id)
-        .order_by(Project.id)
+        .order_by(Project.id.desc())
         .all()
     )
 def get_project_by_id(project_id:int, db: sqlalchemy.orm.Session):
@@ -144,7 +144,7 @@ def assign_project_employees(
     for employee in project.employees:
         send_email(
             employee.user.email,
-            f"Assigned to project: {project.project_name}",
+            f"Project Assignment Notification: {project.project_name}",
             (
                 f"Hello {employee.full_name},\n\n"
                 f"You have been assigned to the project "

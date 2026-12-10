@@ -22,7 +22,6 @@ from app.utils.response import success_response
 router = APIRouter()
 
 
-# 1. Get available approvers
 
 @router.get("/approvers")
 def get_expense_approvers(

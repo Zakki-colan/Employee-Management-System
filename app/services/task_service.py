@@ -92,7 +92,7 @@ def create_task(data: TaskCreate, admin_id: int, db:Session):
 def get_all_tasks(db:Session, page: int = 1, page_size: int = 15):
     tasks = (
         db.query(Task)
-        .order_by(Task.id)
+        .order_by(Task.id.desc())
         .offset((page - 1) * page_size)
         .limit(page_size)
         .all()
@@ -101,7 +101,7 @@ def get_all_tasks(db:Session, page: int = 1, page_size: int = 15):
     return tasks
 
 def get_my_tasks(employee_id: int, db: Session):
-        return db.query(Task).filter(Task.assigned_to == employee_id).order_by(Task.id).all()
+        return db.query(Task).filter(Task.assigned_to == employee_id).order_by(Task.id.desc()).all()
 
 
 def get_task_by_id(task_id: int, db:Session):

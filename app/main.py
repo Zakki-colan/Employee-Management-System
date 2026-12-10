@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -5,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.docs import ( get_swagger_ui_html, get_swagger_ui_oauth2_redirect_html,)
 from fastapi.responses import HTMLResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
-from app.databased import engine
+from app.databased import SessionLocal, engine
 from contextlib import asynccontextmanager
 from app import models  # noqa: F401
 from app.routers import (
@@ -25,6 +26,34 @@ from app.routers import (
     expenses,
 )
 from app.utils.response import error_response
+from app.services import attendance_service
+from starlette.concurrency import run_in_threadpool
+
+logger = logging.getLogger(__name__)
+
+
+def _run_automatic_attendance_checkout() -> int:
+    db = SessionLocal()
+    try:
+        return attendance_service.auto_checkout_attendances(db)
+    finally:
+        db.close()
+
+
+async def _automatic_attendance_checkout_loop() -> None:
+    while True:
+        try:
+            checked_out = await run_in_threadpool(
+                _run_automatic_attendance_checkout
+            )
+            if checked_out:
+                logger.info(
+                    "Automatically checked out %s attendance sessions", checked_out
+                )
+        except Exception:
+            logger.exception("Automatic attendance checkout failed")
+
+        await asyncio.sleep(60)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -39,16 +68,21 @@ async def lifespan(app: FastAPI):
         print(f"Database connection failed: {e}")
         raise
 
-    yield
+    checkout_task = asyncio.create_task(_automatic_attendance_checkout_loop())
+    try:
+        yield
+    finally:
+        checkout_task.cancel()
+        try:
+            await checkout_task
+        except asyncio.CancelledError:
+            pass
 
-    # SHUTDOWN
     print("Shutting down EMS Application...")
 
     engine.dispose()
 
     print("Database connections closed!")
-
-logger = logging.getLogger(__name__)
 
 app = FastAPI(
     title="Employee Management System(EMS)",
@@ -80,7 +114,6 @@ async def swagger_docs(request: Request):
         title=f"{app.title} - Swagger UI",
         oauth2_redirect_url=f"{root_path}/docs/oauth2-redirect",
     )
-    # Keep Swagger's enum and default for the status control while hiding its duplicate labels.
     styles = """
     <style>
       #operations-Leaves-get_leave_history_leaves_history_get :is(
@@ -236,7 +269,7 @@ async def swagger_docs(request: Request):
     return HTMLResponse(
         bytes(docs.body)
         .decode()
-        .replace("</head>", f"{styles}</head>", 1)
+        .replace("</head>", f"{styles}</head>", 1)\
         .replace("</body>", f"{scripts}</body>", 1)
     )
 
