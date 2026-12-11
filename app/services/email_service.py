@@ -5,6 +5,7 @@ from html import escape
 from email.message import EmailMessage
 from pathlib import Path
 from string import Template
+from typing import cast
 
 from dotenv import load_dotenv
 
@@ -12,6 +13,9 @@ load_dotenv()
 
 logger = logging.getLogger(__name__)
 TEMPLATE_DIR = Path(__file__).resolve().parents[1] / "templates"
+EMAIL_CSS = (TEMPLATE_DIR / "email.css").read_text(encoding="utf-8")
+EMAIL_IMAGE_PATH = TEMPLATE_DIR / "images" / "ems-corporate-headquarters.jpg"
+EMAIL_IMAGE_CID = "ems-corporate-headquarters"
 
 
 def render_account_created_email(
@@ -26,6 +30,7 @@ def render_account_created_email(
         email=escape(email),
         role=escape(role),
         password=escape(password),
+        styles=EMAIL_CSS,
     )
     text_body = (
         f"Hello {username},\n\n"
@@ -44,7 +49,30 @@ def render_notification_email(subject: str, body: str) -> str:
     return template.substitute(
         subject=escape(subject),
         body_html=body_html,
+        styles=EMAIL_CSS,
     )
+
+
+def render_password_reset_email(
+    username: str,
+    reset_url: str,
+) -> tuple[str, str]:
+    template = Template(
+        (TEMPLATE_DIR / "password_reset.html").read_text(encoding="utf-8")
+    )
+    html_body = template.substitute(
+        username=escape(username),
+        reset_url=escape(reset_url, quote=True),
+        styles=EMAIL_CSS,
+    )
+    text_body = (
+        f"Hello {username},\n\n"
+        "We received a request to reset your EMS password.\n"
+        f"Open this link to reset your password: {reset_url}\n\n"
+        "This link expires in 5 minutes.\n"
+        "If you did not request this, you can ignore this email."
+    )
+    return text_body, html_body
 
 
 def send_account_created_email(
@@ -95,8 +123,25 @@ def send_email(
         html_body or render_notification_email(subject, body),
         subtype="html",
     )
+    payload = message.get_payload()
+    assert isinstance(payload, list)
+    html_part = cast(EmailMessage, payload[1])
 
     try:
+        html_part.add_related(
+            EMAIL_IMAGE_PATH.read_bytes(),
+            maintype="image",
+            subtype="jpeg",
+            cid=f"<{EMAIL_IMAGE_CID}>",
+            filename="ems-corporate-headquarters.jpg",
+        )
+        related_payload = html_part.get_payload()
+        assert isinstance(related_payload, list)
+        image_part = cast(EmailMessage, related_payload[-1])
+        image_part.replace_header(
+            "Content-Disposition",
+            'inline; filename="ems-corporate-headquarters.jpg"',
+        )
         with smtplib.SMTP(mail_server, mail_port, timeout=15) as server:
             server.ehlo()
             server.starttls()

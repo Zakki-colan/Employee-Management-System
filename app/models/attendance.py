@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from sqlalchemy import Date, DateTime, ForeignKey, Index, Integer, String, func
+from sqlalchemy import Date, DateTime, ForeignKey, Index, Integer, String, func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.databased import Base
 
@@ -22,4 +22,12 @@ class Attendance(Base):
     
     employee = relationship( "Employee", foreign_keys=[employee_id], back_populates="attendances" )
 
-    __table_args__ = ( Index( "uq_attendances_one_open_session", "employee_id", unique=True, postgresql_where=(check_out.is_(None)), sqlite_where=(check_out.is_(None)), ), )
+    __table_args__ = (
+        Index(
+            "uq_attendances_one_open_session",
+            "employee_id",
+            unique=True,
+            sqlite_where=text("check_out IS NULL"),
+            postgresql_where=text("check_out IS NULL"),
+        ),
+    )

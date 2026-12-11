@@ -122,12 +122,17 @@ def test_attendance_summaries_omit_decimal_hours(db_session):
         db=db_session,
     )
 
+    assert daily_summary["employee_id"] == 1
+    assert monthly_summary["employee_id"] == 1
     assert "total_hours_decimal" not in daily_summary
     assert "total_hours_decimal" not in monthly_summary
 
 
 def test_attendance_status_uses_local_check_in_time_and_work_duration():
-    from app.services.attendance_service import calculate_attendance_status
+    from app.services.attendance_service import (
+        calculate_attendance_status,
+        calculate_daily_attendance_status,
+    )
 
     assert (
         calculate_attendance_status(datetime(2026, 1, 2, 3, 30, tzinfo=timezone.utc))
@@ -140,17 +145,25 @@ def test_attendance_status_uses_local_check_in_time_and_work_duration():
     assert (
         calculate_attendance_status(
             datetime(2026, 1, 2, 3, 31, tzinfo=timezone.utc),
-            working_seconds=4 * 3600 - 1,
+            working_seconds=2 * 3600 - 1,
         )
-        == "HALF_DAY"
+        == "ABSENT"
     )
     assert (
         calculate_attendance_status(
             datetime(2026, 1, 2, 3, 31, tzinfo=timezone.utc),
-            working_seconds=4 * 3600,
+            working_seconds=4 * 3600 + 29 * 60,
         )
         == "LATE"
     )
+    assert (
+        calculate_attendance_status(
+            datetime(2026, 1, 2, 3, 31, tzinfo=timezone.utc),
+            working_seconds=4 * 3600 + 30 * 60,
+        )
+        == "HALF_DAY"
+    )
+    assert calculate_daily_attendance_status(7 * 3600) == "PRESENT"
 
 
 def test_check_in_and_check_out_update_stored_attendance_status(
@@ -190,23 +203,29 @@ def test_check_in_and_check_out_update_stored_attendance_status(
     monkeypatch.setattr(attendance_service, "utc_now", lambda: check_out_time)
 
     attendance = attendance_service.check_out(employee.id, db_session)
-    assert attendance.status == "HALF_DAY"
+    assert attendance.status == "LATE"
     summary = attendance_service.get_daily_attendance_summary(
         employee.id, date(2026, 1, 2), db_session, check_out_time
     )
-    assert summary["attendance_status"] == "HALF_DAY"
+    assert summary["attendance_status"] == "LATE"
     assert "formatted_working_duration" not in summary
 
     second_check_in_time = check_out_time + timedelta(minutes=30)
     monkeypatch.setattr(attendance_service, "utc_now", lambda: second_check_in_time)
     second_attendance = attendance_service.check_in(employee.id, db_session)
-    assert second_attendance.check_out is None
+    assert second_attendance.id != attendance.id
+
+    second_check_out_time = second_check_in_time + timedelta(hours=4, minutes=1)
+    monkeypatch.setattr(attendance_service, "utc_now", lambda: second_check_out_time)
+    attendance_service.check_out(employee.id, db_session)
+
     summary = attendance_service.get_daily_attendance_summary(
-        employee.id, date(2026, 1, 2), db_session, second_check_in_time
+        employee.id, date(2026, 1, 2), db_session, second_check_out_time
     )
     assert summary["total_sessions"] == 2
-    assert summary["completed_sessions"] == 1
-    assert summary["ongoing_sessions"] == 1
+    assert summary["completed_sessions"] == 2
+    assert summary["ongoing_sessions"] == 0
+    assert summary["attendance_status"] == "PRESENT"
 
 
 def test_auto_checkout_completes_session_after_seven_hours(db_session):

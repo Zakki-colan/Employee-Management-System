@@ -40,18 +40,38 @@ class TaskStatusUpdate(BaseModel):
         self.status = self.status.upper()
         
         return self
-    
+
+
+class TaskEmployeeResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str = Field(validation_alias="full_name")
+
+
+class TaskOptionResponse(BaseModel):
+    id: int
+    name: str
+
+
+class TaskProjectResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str = Field(validation_alias="project_name")
+
+
 class TaskResponse(BaseModel) :
     model_config = ConfigDict(from_attributes=True)
     
     id: int
     task_name: str
     description: str | None
-    project_id: int
-    assigned_to: int | None
+    project: TaskProjectResponse
+    assigned_to: TaskEmployeeResponse | None = Field(validation_alias="assigned_employee")
     due_date: date
-    priority: str
-    status: str
+    priority: TaskOptionResponse = Field(validation_alias="priority_option")
+    status: TaskOptionResponse = Field(validation_alias="status_option")
     created_by: int
     
 class TaskPaginatedResponse(BaseModel):

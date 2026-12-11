@@ -1,9 +1,13 @@
 from datetime import datetime, timedelta, timezone
+import logging
 from math import ceil
+from os import getenv
+from urllib.parse import urlencode
 from fastapi import HTTPException, status
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 from app.models.leave import Leave
+from app.models.password_reset_token import PasswordResetToken
 from app.models.refresh_token import RefreshToken
 from app.models.user import User
 from app.schemas.auth import UserAccountUpdate, UserLogin, UserRegister
@@ -13,13 +17,19 @@ from app.utils.security import (
     create_refresh_token,
     get_refresh_token_expiry,
     hash_password,
+    hash_password_reset_token,
     hash_refresh_token,
     verify_password,
 )
-from app.services.email_service import send_account_created_email, send_email
+from app.services.email_service import (
+    render_password_reset_email,
+    send_account_created_email,
+    send_email,
+)
 
 _MAX_FAILED_LOGIN_ATTEMPTS = 3
 _LOGIN_LOCKOUT_DURATION = timedelta(minutes=3)
+logger = logging.getLogger(__name__)
 
 
 def register_user(data: UserRegister, db: Session, actor: User):
@@ -413,35 +423,81 @@ def request_password_reset(email: str, db: Session) -> None:
     if not user or not user.is_active:
         return
 
-    from app.utils.security import create_password_reset_token
+    token = create_password_reset_token()
+    reset_token = PasswordResetToken(
+        user_id=user.id,
+        token_hash=hash_password_reset_token(token),
+        expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
+    )
+    db.add(reset_token)
+    db.commit()
 
-    token = create_password_reset_token(user.id)
-    send_email(
+    reset_url = (
+        f"{getenv('PASSWORD_RESET_URL', 'http://localhost:5173/reset-password')}?"
+        f"{urlencode({'token': token, 'user_id': user.id})}"
+    )
+    text_body, html_body = render_password_reset_email(
+        username=user.username,
+        reset_url=reset_url,
+    )
+    was_sent = send_email(
         user.email,
         "Reset your EMS password",
-        (
-            f"Hello {user.username},\n\n"
-            "We received a request to reset your password.\n"
-            f"Use this reset token: {token}\n\n"
-            "This token expires in 30 minutes.\n"
-            "If you did not request this, you can ignore this email."
-        ),
+        text_body,
+        html_body=html_body,
     )
+    if not was_sent:
+        logger.error(
+            "Password reset email delivery failed for user_id=%s",
+            user.id,
+        )
 
 
-def reset_password(token: str, new_password: str, db: Session) -> dict:
-    from app.utils.security import decode_password_reset_token
+def reset_password(token: str, user_id: int, new_password: str, db: Session) -> dict:
+    token_hash = hash_password_reset_token(token)
+    stored_token = (
+        db.query(PasswordResetToken)
+        .filter(
+            PasswordResetToken.token_hash == token_hash,
+            PasswordResetToken.user_id == user_id,
+        )
+        .with_for_update()
+        .first()
+    )
+    if not stored_token:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid or expired password reset token",
+        )
 
-    try:
-        user_id = decode_password_reset_token(token)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    now = datetime.now(timezone.utc)
+    if stored_token.used_at is not None:
+        raise HTTPException(status_code=400, detail="Password reset token has been used")
+
+    expires_at = stored_token.expires_at
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if expires_at <= now:
+        raise HTTPException(status_code=400, detail="Password reset token has expired")
 
     user = db.get(User, user_id)
     if not user or not user.is_active:
         raise HTTPException(status_code=400, detail="User account is unavailable")
 
+    stored_token.used_at = now
+    (
+        db.query(RefreshToken)
+        .filter(
+            RefreshToken.user_id == user.id,
+            RefreshToken.revoked_at.is_(None),
+        )
+        .update({RefreshToken.revoked_at: now}, synchronize_session=False)
+    )
     user.hashed_password = hash_password(new_password)
-    db.commit()
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
     db.refresh(user)
     return {"message": "Password reset successful"}

@@ -1,5 +1,5 @@
 from fastapi import HTTPException
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 from app.models.task import Task
 from app.models.project import Project
 from app.models.employee import Employee
@@ -92,6 +92,10 @@ def create_task(data: TaskCreate, admin_id: int, db:Session):
 def get_all_tasks(db:Session, page: int = 1, page_size: int = 15):
     tasks = (
         db.query(Task)
+        .options(
+            selectinload(Task.project),
+            selectinload(Task.assigned_employee),
+        )
         .order_by(Task.id.desc())
         .offset((page - 1) * page_size)
         .limit(page_size)
@@ -101,11 +105,28 @@ def get_all_tasks(db:Session, page: int = 1, page_size: int = 15):
     return tasks
 
 def get_my_tasks(employee_id: int, db: Session):
-        return db.query(Task).filter(Task.assigned_to == employee_id).order_by(Task.id.desc()).all()
+        return (
+            db.query(Task)
+            .options(
+                selectinload(Task.project),
+                selectinload(Task.assigned_employee),
+            )
+            .filter(Task.assigned_to == employee_id)
+            .order_by(Task.id.desc())
+            .all()
+        )
 
 
 def get_task_by_id(task_id: int, db:Session):
-    task = db.query(Task).filter(Task.id == task_id).first()
+    task = (
+        db.query(Task)
+        .options(
+            selectinload(Task.project),
+            selectinload(Task.assigned_employee),
+        )
+        .filter(Task.id == task_id)
+        .first()
+    )
     
     if not task:
         raise HTTPException(status_code=404, detail="You'r Task Not Found")

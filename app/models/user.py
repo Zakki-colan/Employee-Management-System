@@ -26,6 +26,10 @@ class User(Base):
 
     refresh_tokens = relationship("RefreshToken", back_populates="user")
 
+    password_reset_tokens = relationship(
+        "PasswordResetToken", back_populates="user"
+    )
+
     notifications = relationship( "Notification", back_populates="recipient", cascade="all, delete-orphan" )
 
     failed_login_attempts: Mapped[int] = mapped_column( Integer, default=0, nullable=False )

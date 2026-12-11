@@ -60,26 +60,15 @@ def create_refresh_token() -> str:
     return secrets.token_urlsafe(64)
 
 
-def create_password_reset_token(user_id: int) -> str:
-    expire = datetime.now(timezone.utc) + timedelta(minutes=30)
-    return jwt.encode(
-        {"sub": str(user_id), "purpose": "password-reset", "exp": expire},
-        SECRET_KEY,
-        algorithm=ALGORITHM,
-    )
-
-
-def decode_password_reset_token(token: str) -> int:
-    try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        if payload.get("purpose") != "password-reset":
-            raise ValueError("Invalid password reset token")
-        return int(payload["sub"])
-    except (JWTError, KeyError, TypeError, ValueError) as exc:
-        raise ValueError("Invalid or expired password reset token") from exc
+def create_password_reset_token() -> str:
+    return secrets.token_urlsafe(24)
 
 
 def hash_refresh_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def hash_password_reset_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 

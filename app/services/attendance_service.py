@@ -9,7 +9,9 @@ from app.models.employee import Employee
 from app.services.email_service import send_email
 INDIA_TZ = ZoneInfo("Asia/Kolkata")
 SHIFT_START = time(9)
-HALF_DAY_THRESHOLD_SECONDS = 4 * 60 * 60
+ABSENT_THRESHOLD_SECONDS = 2 * 60 * 60
+LATE_THRESHOLD_SECONDS = 4 * 60 * 60 + 30 * 60
+HALF_DAY_THRESHOLD_SECONDS = 7 * 60 * 60
 AUTO_CHECKOUT_AFTER = timedelta(hours=7)
 
 
@@ -41,6 +43,10 @@ def format_duration(total_seconds: int) -> str:
 def calculate_attendance_status(
     check_in: datetime, working_seconds: int | None = None
 ) -> str:
+    if working_seconds is not None and working_seconds < ABSENT_THRESHOLD_SECONDS:
+        return "ABSENT"
+    if working_seconds is not None and working_seconds < LATE_THRESHOLD_SECONDS:
+        return "LATE"
     if working_seconds is not None and working_seconds < HALF_DAY_THRESHOLD_SECONDS:
         return "HALF_DAY"
 
@@ -48,6 +54,21 @@ def calculate_attendance_status(
     if local_check_in.time().replace(tzinfo=None) > SHIFT_START:
         return "LATE"
     return "PRESENT"
+
+
+def calculate_daily_attendance_status(working_seconds: int) -> str:
+    if working_seconds < ABSENT_THRESHOLD_SECONDS:
+        return "ABSENT"
+    if working_seconds < LATE_THRESHOLD_SECONDS:
+        return "LATE"
+    if working_seconds < HALF_DAY_THRESHOLD_SECONDS:
+        return "HALF_DAY"
+    return "PRESENT"
+
+
+def is_late_check_in(check_in: datetime) -> bool:
+    local_check_in = as_utc(check_in).astimezone(INDIA_TZ)
+    return local_check_in.time().replace(tzinfo=None) > SHIFT_START
 
 
 def session_seconds(attendance: Attendance, now: datetime | None = None) -> int:
@@ -101,14 +122,18 @@ def check_in(employee_id: int, db: Session):
 
     open_attendance = (
         db.query(Attendance)
-        .filter(Attendance.employee_id == employee_id, Attendance.check_out.is_(None))
+        .filter(
+            Attendance.employee_id == employee_id,
+            Attendance.check_out.is_(None),
+        )
         .with_for_update()
         .first()
     )
 
     if open_attendance:
         raise HTTPException(
-            status_code=400, detail="Please complete your previous check-out first."
+            status_code=400,
+            detail="You are already checked in.",
         )
 
     attendance = Attendance(
@@ -125,7 +150,8 @@ def check_in(employee_id: int, db: Session):
     except IntegrityError:
         db.rollback()
         raise HTTPException(
-            status_code=400, detail="Please complete your previous check-out first."
+            status_code=400,
+            detail="You are already checked in.",
         )
 
     return attendance
@@ -262,6 +288,9 @@ def get_grouped_all_attendance(
                 "total_working_hours": format_duration(
                     sum(session_seconds(session) for session in day_sessions)
                 ),
+                "attendance_status": calculate_daily_attendance_status(
+                    sum(session_seconds(session) for session in day_sessions)
+                ),
             }
         )
     return grouped_attendance, total_days
@@ -312,6 +341,12 @@ def get_grouped_employee_attendance(
             "date": attendance_date,
             "sessions": sessions_by_date[attendance_date],
             "total_working_hours": format_duration(
+                sum(
+                    session_seconds(session)
+                    for session in sessions_by_date[attendance_date]
+                )
+            ),
+            "attendance_status": calculate_daily_attendance_status(
                 sum(
                     session_seconds(session)
                     for session in sessions_by_date[attendance_date]
@@ -392,6 +427,7 @@ def get_daily_attendance_summary(
         )
 
     return {
+        "employee_id": employee_id,
         "employee": _employee_response(employee_id, db),
         "date": attendance_date.isoformat(),
         "sessions": sessions,
@@ -400,15 +436,7 @@ def get_daily_attendance_summary(
         "ongoing_sessions": ongoing_sessions,
         "total_working_hours": format_duration(total_seconds),
         "total_working_minutes": total_seconds // 60,
-        "attendance_status": (
-            "ABSENT"
-            if not attendances
-            else "HALF_DAY"
-            if any(row.status == "HALF_DAY" for row in attendances)
-            else "LATE"
-            if any(row.status == "LATE" for row in attendances)
-            else "PRESENT"
-        ),
+        "attendance_status": calculate_daily_attendance_status(total_seconds),
     }
 
 
@@ -470,11 +498,13 @@ def get_monthly_attendance_summary(
             "sessions": daily_session_counts[day],
             "working_hours": format_duration(seconds),
             "total_minutes": seconds // 60,
+            "attendance_status": calculate_daily_attendance_status(seconds),
         }
         for day, seconds in sorted(daily_totals.items())
     ]
 
     return {
+        "employee_id": employee_id,
         "employee": _employee_response(employee_id, db),
         "year": year,
         "month": month,

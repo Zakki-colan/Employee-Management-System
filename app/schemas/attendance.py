@@ -51,7 +51,6 @@ class AttendanceSessionResponse(BaseModel):
 
     check_in: datetime
     check_out: datetime | None
-    status: str
     created_at: datetime | None = None
 
     @field_serializer("check_in", "check_out", "created_at", when_used="json")
@@ -65,6 +64,7 @@ class AttendanceDayResponse(BaseModel):
     date: date
     sessions: list[AttendanceSessionResponse]
     total_working_hours: str
+    attendance_status: str
 
 
 class AttendancePaginatedResponse(BaseModel):

@@ -122,7 +122,7 @@ def test_my_attendance_pagination(client, db_session, employee_profile):
     assert first_data["previous_page"] is None
     assert first_data["next_page"] == 2
     assert len(first_data["items"]) == 2
-    assert first_data["items"][0]["date"] == "2026-01-01"
+    assert first_data["items"][0]["date"] == "2026-01-03"
     assert first_data["items"][1]["date"] == "2026-01-02"
     assert first_data["items"][1]["employee"] == {
         "id": employee_profile.id,
@@ -130,6 +130,7 @@ def test_my_attendance_pagination(client, db_session, employee_profile):
     }
     assert len(first_data["items"][1]["sessions"]) == 2
     assert first_data["items"][1]["total_working_hours"] == "10h 00m"
+    assert first_data["items"][1]["attendance_status"] == "PRESENT"
     assert all("id" not in session for session in first_data["items"][1]["sessions"])
     assert all(
         session["status"] == "PRESENT"
@@ -147,6 +148,7 @@ def test_my_attendance_pagination(client, db_session, employee_profile):
     assert second_data["previous_page"] == 1
     assert second_data["next_page"] is None
     assert len(second_data["items"]) == 1
+    assert second_data["items"][0]["date"] == "2026-01-01"
     assert client.get(
         "/attendance/my-attendance",
         params={"page": 0},
@@ -316,14 +318,15 @@ def test_get_all_attendance_groups_sessions_by_employee_and_date(
     assert data["next_page"] == 2
     assert len(data["items"]) == 1
     day = data["items"][0]
-    assert day["date"] == "2026-01-02"
+    assert day["date"] == "2026-01-03"
     assert day["employee"] == {
         "id": employee_profile.id,
         "name": employee_profile.full_name,
     }
-    assert len(day["sessions"]) == 2
+    assert len(day["sessions"]) == 1
     assert all("id" not in session for session in day["sessions"])
-    assert day["total_working_hours"] == "7h 00m"
+    assert day["total_working_hours"] == "8h 00m"
+    assert day["attendance_status"] == "PRESENT"
 
 
 def test_delete_employee_with_leave_balance(client, db_session, employee_profile):
@@ -448,8 +451,14 @@ def test_same_task_can_be_assigned_to_different_employees(
     second_task = second.json()["data"]
     assert first_task["id"] != second_task["id"]
     assert first_task["task_name"] == second_task["task_name"] == payload["task_name"]
-    assert first_task["assigned_to"] == employee_profile.id
-    assert second_task["assigned_to"] == teammate.id
+    assert first_task["assigned_to"] == {
+        "id": employee_profile.id,
+        "name": employee_profile.full_name,
+    }
+    assert second_task["assigned_to"] == {
+        "id": teammate.id,
+        "name": teammate.full_name,
+    }
 
     duplicate = client.post(
         "/tasks/",
@@ -520,6 +529,11 @@ def test_checkout_in_same_second(client, db_session, employee_profile, monkeypat
     )
     summary = client.get("/attendance/my-attendance/today", headers=headers)
     assert summary.status_code == 200, summary.text
+    assert summary.json()["data"]["employee_id"] == employee_profile.id
+    assert summary.json()["data"]["employee"] == {
+        "id": employee_profile.id,
+        "name": employee_profile.full_name,
+    }
     assert summary.json()["data"]["completed_sessions"] == 1
     assert summary.json()["data"]["ongoing_sessions"] == 0
     assert summary.json()["data"]["sessions"][0]["check_in"] == "14:30:00"
@@ -540,8 +554,11 @@ def test_checkout_in_same_second(client, db_session, employee_profile, monkeypat
     assert summary.json()["data"]["ongoing_sessions"] == 0
     grouped_attendance = client.get("/attendance/my-attendance", headers=headers)
     assert grouped_attendance.status_code == 200, grouped_attendance.text
-    first_session = grouped_attendance.json()["data"]["items"][0]["sessions"][0]
-    assert first_session["check_in"] == "2026-01-05T14:30:00.100000+05:30"
+    sessions = grouped_attendance.json()["data"]["items"][0]["sessions"]
+    assert any(
+        session["check_in"] == "2026-01-05T14:30:00.100000+05:30"
+        for session in sessions
+    )
 
 @pytest.mark.parametrize(
     "role", ["SUPER_ADMIN", "ADMIN", "PROJECT_COORDINATOR", "MANAGER", "HR"]

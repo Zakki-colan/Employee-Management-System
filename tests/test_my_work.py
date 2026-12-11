@@ -91,13 +91,43 @@ def test_employee_can_get_only_their_projects_and_tasks(client, db_session):
     tasks_response = client.get("/tasks/my", headers=headers)
 
     assert projects_response.status_code == 200, projects_response.text
-    assert [project["id"] for project in projects_response.json()["data"]] == [
+    assert [
+        project["id"] for project in projects_response.json()["data"]["items"]
+    ] == [
         my_project.id
     ]
     assert tasks_response.status_code == 200, tasks_response.text
-    assert [task["task_name"] for task in tasks_response.json()["data"]] == [
+    assert [
+        task["task_name"] for task in tasks_response.json()["data"]["items"]
+    ] == [
         "My Task"
     ]
+    assert tasks_response.json()["data"]["items"][0]["assigned_to"] == {
+        "id": employee.id,
+        "name": employee.full_name,
+    }
+    assert tasks_response.json()["data"]["items"][0]["project"] == {
+        "id": my_project.id,
+        "name": my_project.project_name,
+    }
+    assert tasks_response.json()["data"]["items"][0]["priority"] == {
+        "id": 3,
+        "name": "HIGH",
+    }
+    assert tasks_response.json()["data"]["items"][0]["status"] == {
+        "id": 1,
+        "name": "TODO",
+    }
+
+    task_response = client.get(
+        f"/tasks/{tasks_response.json()['data']['items'][0]['id']}",
+        headers=headers,
+    )
+    assert task_response.status_code == 200, task_response.text
+    assert task_response.json()["data"]["assigned_to"] == {
+        "id": employee.id,
+        "name": employee.full_name,
+    }
 
 
 def test_employee_can_only_update_status_of_assigned_task(client, db_session):
@@ -157,7 +187,10 @@ def test_employee_can_only_update_status_of_assigned_task(client, db_session):
     )
 
     assert own_response.status_code == 200, own_response.text
-    assert own_response.json()["data"]["status"] == "IN_PROGRESS"
+    assert own_response.json()["data"]["status"] == {
+        "id": 2,
+        "name": "IN_PROGRESS",
+    }
     assert other_response.status_code == 403
     assert invalid_response.status_code == 400
 
@@ -167,4 +200,7 @@ def test_employee_can_only_update_status_of_assigned_task(client, db_session):
         json={"status": "ON_HOLD"},
     )
     assert on_hold_response.status_code == 200, on_hold_response.text
-    assert on_hold_response.json()["data"]["status"] == "ON_HOLD"
+    assert on_hold_response.json()["data"]["status"] == {
+        "id": 4,
+        "name": "ON_HOLD",
+    }

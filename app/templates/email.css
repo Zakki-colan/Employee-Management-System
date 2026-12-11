@@ -1,129 +1,185 @@
 body {
   margin: 0;
-  padding: 32px 16px;
-  background-color: #f3f6fa;
-  box-sizing: border-box;
+  padding: 0;
+  background: #f1f5f9;
   color: #1f2937;
   font-family: Arial, Helvetica, sans-serif;
 }
 
-.page {
+.email-shell {
+  width: 100%;
+  background: #f1f5f9;
+}
+
+.email-container {
+  width: 100%;
   max-width: 600px;
-  margin: 0 auto;
-}
-
-.card {
+  border: 1px solid #dbe3ef;
+  border-radius: 12px;
   overflow: hidden;
-  border: 1px solid #e5e7eb;
-  border-radius: 8px;
-  background-color: #ffffff;
+  background: #ffffff;
 }
 
-.header {
-  padding: 24px;
-  background-color: #1f2937;
+.email-header {
+  padding: 26px 30px;
+  background: #123568;
   color: #ffffff;
 }
 
-.brand {
-  margin: 0 0 8px;
-  font-size: 14px;
-  font-weight: bold;
+.brand-name {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
 }
 
-.header h1 {
-  margin: 0;
-  font-size: 24px;
-}
-
-.content {
-  padding: 24px;
-  line-height: 1.5;
-}
-
-.greeting {
-  margin-top: 0;
-  font-weight: bold;
-}
-
-.message {
-  line-height: 1.7;
-  overflow-wrap: anywhere;
-}
-
-.account {
-  margin: 20px 0;
-  padding: 16px;
-  border: 1px solid #e5e7eb;
-  border-radius: 6px;
-  background-color: #f8fafc;
-}
-
-.account p {
-  margin: 4px 0;
-}
-
-.label,
-.role-label {
-  color: #4b5563;
-}
-
-.email {
-  margin: 0;
+.brand-mark {
+  display: inline-block;
+  width: 38px;
+  height: 38px;
+  margin-right: 10px;
+  border-radius: 9px;
+  background: #ffffff;
+  color: #123568;
   font-size: 18px;
-  font-weight: bold;
-  overflow-wrap: anywhere;
-}
-
-.role-label {
-  margin: 14px 0 0;
-}
-
-.role-label strong {
-  color: #1f2937;
-}
-
-.password {
-  margin: 12px 0 0;
-  color: #111827;
-  font-family: Consolas, "Courier New", monospace;
-  font-size: 18px;
-  font-weight: bold;
-  overflow-wrap: anywhere;
-}
-
-.instructions {
-  color: #4b5563;
-  line-height: 1.5;
-}
-
-.token {
-  padding: 14px;
-  background-color: #eef2ff;
-  border: 1px dashed #6366f1;
-  border-radius: 6px;
-  color: #312e81;
-  font-family: Consolas, "Courier New", monospace;
-  font-size: 16px;
-  font-weight: bold;
-  overflow-wrap: anywhere;
+  line-height: 38px;
   text-align: center;
 }
 
-.footer {
-  padding: 16px 24px;
-  border-top: 1px solid #e5e7eb;
-  color: #6b7280;
+.brand-tagline {
+  color: #dbeafe;
+  font-size: 12px;
+}
+
+.email-title {
+  margin: 26px 0 8px;
+  color: #ffffff;
+  font-size: 30px;
+  line-height: 1.25;
+}
+
+.email-subtitle {
+  margin: 0;
+  color: #dbeafe;
+  font-size: 16px;
+  line-height: 1.6;
+}
+
+.email-content {
+  padding: 30px;
+  color: #334155;
+  font-size: 15px;
+  line-height: 1.65;
+}
+
+.email-greeting {
+  margin: 0 0 16px;
+  color: #1f2937;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.email-message {
+  margin: 0 0 22px;
+  color: #475569;
+  font-size: 15px;
+}
+
+.email-panel {
+  border-left: 5px solid #f59e0b;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.email-panel-content {
+  padding: 20px 22px;
+}
+
+.panel-label {
+  margin: 0 0 6px;
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+}
+
+.panel-value {
+  margin: 10px 0 14px;
+  color: #0f172a;
+  font-size: 17px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.email-button {
+  display: inline-block;
+  padding: 14px 28px;
+  border-radius: 7px;
+  background: #2563eb;
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.email-note {
+  margin: 22px 0 0;
+  padding: 14px 16px;
+  border-radius: 8px;
+  background: #eff6ff;
+  color: #1e40af;
+  font-size: 14px;
+}
+
+.email-footer {
+  padding: 20px 30px;
+  border-top: 1px solid #e2e8f0;
+  background: #f8fafc;
+}
+
+.footer-name {
+  color: #334155;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.footer-tagline {
+  color: #2563eb;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.footer-copy {
+  padding-top: 10px;
+  color: #64748b;
   font-size: 12px;
 }
 
 @media (max-width: 480px) {
-  body {
-    padding: 16px 8px;
+  .email-shell > tbody > tr > td {
+    padding: 16px 8px !important;
   }
 
-  .header,
-  .content {
-    padding: 16px;
+  .email-header,
+  .email-content,
+  .email-footer {
+    padding: 20px !important;
+  }
+
+  .brand-name {
+    font-size: 18px;
+  }
+
+  .brand-tagline {
+    display: none;
+  }
+
+  .email-title {
+    font-size: 26px;
+  }
+
+  .email-button {
+    width: 100%;
+    box-sizing: border-box;
+    text-align: center;
   }
 }

@@ -59,13 +59,20 @@ class LeaveDecision(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     status: Literal["ACCEPTED", "REJECTED"]
+    
+class LeaveEmployeeResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str = Field(validation_alias="full_name")
+
 
 
 class LeaveResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
-    employee_id: int
+    employees: LeaveEmployeeResponse | None = Field(validation_alias="employees")
     leave_type_id: int
     leave_type: str
     start_date: date

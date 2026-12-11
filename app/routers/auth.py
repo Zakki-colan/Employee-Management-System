@@ -26,7 +26,6 @@ from app.services.auth_service import (
     reset_password,
 )
 from app.utils.response import success_response
-
 router = APIRouter()
 
 
@@ -108,7 +107,7 @@ def reset_password_endpoint(
     data: ResetPasswordRequest,
     db: Annotated[Session, Depends(get_db)],
 ):
-    result = reset_password(data.token, data.password, db)
+    result = reset_password(data.token, data.user_id, data.password, db)
     return success_response(
         message=result["message"],
         status_code=status.HTTP_200_OK,

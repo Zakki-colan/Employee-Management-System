@@ -1,5 +1,4 @@
 from typing import Literal
-
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -87,7 +86,13 @@ class TokenData(BaseModel):
 
 
 class RefreshTokenRequest(BaseModel):
-    refresh_token: str = Field(min_length=20)
+    refresh_token: str = Field(
+        min_length=20,
+        description="Refresh token received from the login response",
+        json_schema_extra={
+            "example": "<refresh-token-from-login-response>",
+        },
+    )
 
 
 class LogoutRequest(BaseModel):
@@ -100,5 +105,12 @@ class ForgotPasswordRequest(BaseModel):
 
 class ResetPasswordRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    token: str = Field(min_length=20)
+    user_id: int = Field(gt=0)
+    token: str = Field(
+        min_length=20,
+        description="Password reset JWT received in the email link",
+        json_schema_extra={
+            "example": "<password-reset-token-from-email-link>",
+        },
+    )
     password: str = Field(min_length=8)

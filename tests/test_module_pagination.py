@@ -134,6 +134,11 @@ def test_paginated_module_lists_serialize_orm_items(client, db_session):
         assert data["total"] == 1
         assert len(data["items"]) == 1
         assert data["items"][0][field] == expected
+        if endpoint == "/tasks/":
+            assert data["items"][0]["assigned_to"] == {
+                "id": employee.id,
+                "name": employee.full_name,
+            }
 
     asset_response = client.get(
         f"/assets/{asset.id}",

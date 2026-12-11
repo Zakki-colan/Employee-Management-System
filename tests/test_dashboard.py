@@ -135,6 +135,7 @@ def test_employee_dashboard_returns_full_linked_employee_profile(client, db_sess
     }
     assert body["data"]["today_attendance"] == {
         "employee_id": 30,
+        "employee": {"id": 30, "name": "Farha Jasim"},
         "date": local_now().date().isoformat(),
         "sessions": [],
         "total_sessions": 0,

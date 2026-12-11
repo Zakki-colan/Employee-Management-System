@@ -1,31 +1,53 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-  </head>
-  <body style="margin:0; padding:0; background-color:#f3f6fa; color:#1f2937; font-family:Arial, Helvetica, sans-serif;">
-    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%; background-color:#f3f6fa;">
-      <tr>
-        <td align="center" style="padding:32px 16px;">
-          <table role="presentation" width="600" cellspacing="0" cellpadding="0" border="0" style="width:100%; max-width:600px; overflow:hidden; border:1px solid #e5e7eb; border-radius:8px; background-color:#ffffff;">
-            <tr>
-              <td class="header" style="padding:24px; background-color:#1f2937; color:#ffffff;">
-                <p class="brand" style="margin:0 0 8px; font-size:14px; font-weight:bold;">Employee Management System</p>
-                <h1 style="margin:0; font-size:24px;">$subject</h1>
-              </td>
-            </tr>
-            <tr>
-              <td class="content" style="padding:24px; line-height:1.5;">
-                <div class="message" style="line-height:1.7; overflow-wrap:anywhere;">$body_html</div>
-              </td>
-            </tr>
-            <tr>
-              <td class="footer" style="padding:16px 24px; border-top:1px solid #e5e7eb; color:#6b7280; font-size:12px;">This is an automated EMS message.</td>
-            </tr>
-          </table>
-        </td>
-      </tr>
-    </table>
-  </body>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>$subject</title>
+  <!-- <style>$styles</style> -->
+</head>
+<body style="margin:0; padding:0; background:#f1f5f9; color:#1f2937; font-family:Arial, Helvetica, sans-serif;">
+  <div style="display:none; max-height:0; overflow:hidden; opacity:0;">$subject</div>
+  <table class="email-shell" role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%; background:#f1f5f9;">
+    <tr>
+      <td align="center" style="padding:32px 16px;">
+        <table class="email-container" role="presentation" width="600" cellspacing="0" cellpadding="0" border="0" style="width:100%; max-width:600px; border:1px solid #dbe3ef; border-radius:12px; overflow:hidden; background:#ffffff;">
+          <tr>
+            <td class="email-header" background="cid:ems-corporate-headquarters" bgcolor="#123568" style="padding:26px 30px; background-color:#123568; background-image:linear-gradient(rgba(18,53,104,0.78), rgba(18,53,104,0.78)), url('cid:ems-corporate-headquarters'); background-position:center; background-size:cover; background-repeat:no-repeat; color:#ffffff;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                <tr>
+                  <td class="brand-name" valign="middle" style="font-size:22px; font-weight:700; letter-spacing:0.5px;">
+                    <span class="brand-mark" style="display:inline-block; width:38px; height:38px; margin-right:10px; border-radius:9px; background:#ffffff; color:#123568; font-size:18px; line-height:38px; text-align:center;">EMS</span>
+                    Employee Management System
+                  </td>
+                  <td class="brand-tagline" align="right" valign="middle" style="color:#dbeafe; font-size:12px;">Work. Grow. Together.</td>
+                </tr>
+              </table>
+              <h1 class="email-title" style="margin:26px 0 8px; color:#ffffff; font-size:30px; line-height:1.25;">$subject</h1>
+              <p class="email-subtitle" style="margin:0; color:#dbeafe; font-size:16px; line-height:1.6;">Your EMS update</p>
+            </td>
+          </tr>
+          <tr>
+            <td class="email-content" style="padding:30px; color:#334155; font-size:15px; line-height:1.7;">
+              <div style="overflow-wrap:anywhere;">$body_html</div>
+            </td>
+          </tr>
+          <tr>
+            <td class="email-footer" style="padding:20px 30px; border-top:1px solid #e2e8f0; background:#f8fafc;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                <tr>
+                  <td class="footer-name" style="color:#334155; font-size:13px; font-weight:700;">Employee Management System</td>
+                  <td class="footer-tagline" align="right" style="color:#2563eb; font-size:12px; font-weight:700;">Building a better workplace together.</td>
+                </tr>
+                <tr>
+                  <td class="footer-copy" colspan="2" style="padding-top:10px; color:#64748b; font-size:12px;">This is an automated notification. Please do not reply.</td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
 </html>

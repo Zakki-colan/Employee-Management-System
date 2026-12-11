@@ -1,6 +1,7 @@
 from datetime import date, datetime
 from decimal import Decimal
-from typing import cast
+from typing import Any, cast
+from urllib.parse import parse_qs, urlparse
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
@@ -12,17 +13,23 @@ from app.main import app
 from app.models.attendance import Attendance
 from app.models.department import Department
 from app.models.employee import Employee
+from app.models.password_reset_token import PasswordResetToken
+from app.models.refresh_token import RefreshToken
 from app.models.user import User
 from app.schemas.auth import UserLogin, UserRegister
-from app.services import auth_service, employee_service
+from app.services import auth_service, email_service, employee_service
 from app.services.email_service import (
+    EMAIL_IMAGE_CID,
     render_account_created_email,
     render_notification_email,
+    render_password_reset_email,
 )
 from app.utils.security import (
     create_access_token,
-    decode_password_reset_token,
     hash_password,
+    hash_password_reset_token,
+    hash_refresh_token,
+    verify_password,
 )
 
 
@@ -60,11 +67,14 @@ def test_new_account_email_includes_login_email_and_password(
     assert "new-employee@example.com" in html_body
     assert "admin-provided-password" in text_body
     assert "admin-provided-password" in html_body
-    assert "$styles" not in html_body
+    assert ".email-container" in html_body
     assert "$username" not in html_body
     assert "align=\"center\"" in html_body
-    assert "background-color:#1f2937" in html_body
-    assert "class=\"header\"" in html_body
+    assert "background-color:#123568" in html_body
+    assert "Employee Management System" in html_body
+    assert f"cid:{EMAIL_IMAGE_CID}" in html_body
+    assert 'background-image:linear-gradient' in html_body
+    assert "<img " not in html_body
 
 
 def test_notification_email_uses_shared_html_template():
@@ -73,13 +83,255 @@ def test_notification_email_uses_shared_html_template():
         "Hello <Employee>,\nYour leave request was approved.",
     )
 
-    assert "<h1 style=\"margin:0; font-size:24px;\">Leave request approved</h1>" in html_body
+    assert "Leave request approved" in html_body
     assert "Hello &lt;Employee&gt;," in html_body
     assert "$subject" not in html_body
     assert "$body_html" not in html_body
-    assert "$styles" not in html_body
+    assert ".email-container" in html_body
     assert "align=\"center\"" in html_body
-    assert "background-color:#1f2937" in html_body
+    assert "background-color:#123568" in html_body
+    assert f"cid:{EMAIL_IMAGE_CID}" in html_body
+    assert 'background-image:linear-gradient' in html_body
+    assert "<img " not in html_body
+
+
+def test_password_reset_email_uses_modern_ems_template():
+    text_body, html_body = render_password_reset_email(
+        username="Reset <User>",
+        reset_url="https://ems.example.com/reset-password?token=a&b=c",
+    )
+
+    assert "Reset &lt;User&gt;" in html_body
+    assert "https://ems.example.com/reset-password?token=a&amp;b=c" in html_body
+    assert "Reset Password" in html_body
+    assert "expires in 5 minutes" in html_body
+    assert "Open this link to reset your password" in text_body
+    assert f"cid:{EMAIL_IMAGE_CID}" in html_body
+    assert 'background-image:linear-gradient' in html_body
+    assert "<img " not in html_body
+
+
+def test_email_message_embeds_corporate_headquarters_image(monkeypatch):
+    sent_messages = []
+
+    class FakeSMTP:
+        def __init__(self, server, port, timeout):
+            assert server == "smtp.example.com"
+            assert port == 587
+            assert timeout == 15
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc_value, traceback):
+            return False
+
+        def ehlo(self):
+            return None
+
+        def starttls(self):
+            return None
+
+        def login(self, username, password):
+            assert username == "mailer@example.com"
+            assert password == "secret"
+
+        def send_message(self, message):
+            sent_messages.append(message)
+
+    monkeypatch.setenv("MAIL_USERNAME", "mailer@example.com")
+    monkeypatch.setenv("MAIL_PASSWORD", "secret")
+    monkeypatch.setenv("MAIL_FROM", "mailer@example.com")
+    monkeypatch.setenv("MAIL_SERVER", "smtp.example.com")
+    monkeypatch.setattr(email_service.smtplib, "SMTP", FakeSMTP)
+
+    assert email_service.send_email(
+        "employee@example.com",
+        "EMS update",
+        "Your update",
+    )
+
+    assert len(sent_messages) == 1
+    message = sent_messages[0]
+    image_parts = [
+        part
+        for part in message.walk()
+        if part.get_content_type() == "image/jpeg"
+    ]
+    assert len(image_parts) == 1
+    assert image_parts[0]["Content-ID"] == f"<{EMAIL_IMAGE_CID}>"
+    assert image_parts[0]["Content-Disposition"] == (
+        'inline; filename="ems-corporate-headquarters.jpg"'
+    )
+    assert any(
+        b"cid:ems-corporate-headquarters" in part.get_payload(decode=True)
+        for part in message.walk()
+        if part.get_content_type() == "text/html"
+    )
+
+
+def test_password_reset_email_link_uses_frontend_and_token_only(
+    client, db_session, monkeypatch
+):
+    user = User(
+        username="reset-link-user",
+        email="reset-link-user@example.com",
+        hashed_password=hash_password("old-password"),
+        role="EMPLOYEE",
+        is_active=True,
+    )
+    db_session.add(user)
+    db_session.commit()
+
+    sent_emails = []
+    monkeypatch.setattr(
+        auth_service,
+        "send_email",
+        lambda *args, **kwargs: sent_emails.append((args, kwargs)) or True,
+    )
+    monkeypatch.setenv(
+        "PASSWORD_RESET_URL",
+        "https://ems.example.com/reset-password",
+    )
+
+    auth_service.request_password_reset(user.email, db_session)
+
+    assert len(sent_emails) == 1
+    args, kwargs = sent_emails[0]
+    reset_url = parse_qs(
+        urlparse(
+            args[2]
+            .split("Open this link to reset your password: ")[1]
+            .splitlines()[0]
+        ).query
+    )
+    assert set(reset_url) == {"token", "user_id"}
+    assert len(reset_url["token"][0]) == 32
+    assert reset_url["user_id"] == [str(user.id)]
+    assert kwargs["html_body"]
+    assert "https://ems.example.com/reset-password" in kwargs["html_body"]
+
+    login = client.post(
+        "/auth/login",
+        json={"email": user.email, "password": "old-password"},
+    )
+    assert login.status_code == 200
+    refresh_token = login.json()["data"]["refresh_token"]
+
+    mismatched_user = client.post(
+        "/auth/reset-password",
+        json={
+            "user_id": user.id + 1,
+            "token": reset_url["token"][0],
+            "password": "new-password",
+        },
+    )
+    assert mismatched_user.status_code == 400
+    assert (
+        mismatched_user.json()["message"]
+        == "Invalid or expired password reset token"
+    )
+    assert verify_password(
+        "old-password",
+        db_session.get(User, user.id).hashed_password,
+    )
+
+    reset = client.post(
+        "/auth/reset-password",
+        json={
+            "user_id": user.id,
+            "token": reset_url["token"][0],
+            "password": "new-password",
+        },
+    )
+    assert reset.status_code == 200
+    assert verify_password("new-password", db_session.get(User, user.id).hashed_password)
+    stored_reset_token = (
+        db_session.query(PasswordResetToken)
+        .filter(
+            PasswordResetToken.token_hash
+            == hash_password_reset_token(reset_url["token"][0])
+        )
+        .one()
+    )
+    assert stored_reset_token.used_at is not None
+
+    reused = client.post(
+        "/auth/reset-password",
+        json={
+            "user_id": user.id,
+            "token": reset_url["token"][0],
+            "password": "another-password",
+        },
+    )
+    assert reused.status_code == 400
+    assert reused.json()["message"] == "Password reset token has been used"
+    assert client.post(
+        "/auth/refresh",
+        json={"refresh_token": refresh_token},
+    ).status_code == 401
+    assert (
+        db_session.query(RefreshToken)
+        .filter(RefreshToken.token_hash == hash_refresh_token(refresh_token))
+        .one()
+        .revoked_at
+        is not None
+    )
+
+
+def test_forgot_password_keeps_generic_response_when_email_delivery_fails(
+    client, db_session, monkeypatch, caplog
+):
+    user = User(
+        username="reset-email-failure",
+        email="reset-email-failure@example.com",
+        hashed_password=hash_password("old-password"),
+        role="EMPLOYEE",
+        is_active=True,
+    )
+    db_session.add(user)
+    db_session.commit()
+    monkeypatch.setattr(auth_service, "send_email", lambda *args, **kwargs: False)
+
+    response = client.post(
+        "/auth/forgot-password",
+        json={"email": user.email},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["message"] == (
+        "If your account exists, a password reset email has been sent"
+    )
+    assert (
+        f"Password reset email delivery failed for user_id={user.id}"
+        in caplog.text
+    )
+
+
+def test_password_reset_rejects_invalid_token(
+    client, db_session
+):
+    user = User(
+        username="reset-mismatch-user",
+        email="reset-mismatch-user@example.com",
+        hashed_password=hash_password("old-password"),
+        role="EMPLOYEE",
+        is_active=True,
+    )
+    db_session.add(user)
+    db_session.commit()
+
+    response = client.post(
+        "/auth/reset-password",
+        json={
+            "user_id": user.id,
+            "token": "not-a-valid-password-reset-token",
+            "password": "new-password",
+        },
+    )
+
+    assert response.status_code == 400
+    assert response.json()["message"] == "Invalid or expired password reset token"
 
 
 def test_register_and_login_with_email():
