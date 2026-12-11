@@ -22,7 +22,7 @@ def require_roles(*allowed_roles: str):
     return role_checker
 
 
-get_current_admin = require_roles("ADMIN", "SUPER_ADMIN")
+get_current_admin = require_roles("ADMIN", "SUPER_ADMIN", "MANAGER")
 get_current_super_admin = require_roles("SUPER_ADMIN")
 get_current_employee = require_roles("EMPLOYEE")
 get_current_leave_reviewer = require_roles(
